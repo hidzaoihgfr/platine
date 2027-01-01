@@ -77,6 +77,23 @@ fn connect(file: &Path) -> rusqlite::Result<Connection> {
 mod tests {
     use super::*;
 
+    /// Quelqu'un qui avait la première version retrouve tout, et peut relier son iPhone.
+    #[test]
+    fn grows_from_the_first_version() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("bibliotheque.db");
+        {
+            let old = Connection::open(&file).unwrap();
+            old.execute_batch(STEPS[0]).unwrap();
+            old.pragma_update(None, "user_version", 1).unwrap();
+            old.execute_batch("INSERT INTO tracks (id, path, folder, size, modified, reader, title, added) VALUES (7, 'a.mp3', 'd', 1, 1, 1, 'Ocre', 5); INSERT INTO favorites VALUES (7, 9); INSERT INTO playlists VALUES (1, 'Du soir', 3); INSERT INTO playlist_tracks VALUES (1, 0, 7);").unwrap();
+        }
+        let db = open(&file).unwrap();
+        let one = |q: &str| db.query_row(q, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(one("SELECT count(*) FROM tracks t JOIN favorites f ON f.track = t.id JOIN playlist_tracks p ON p.track = t.id WHERE title = 'Ocre'"), 1);
+        assert_eq!((one("SELECT count(*) FROM devices"), one("PRAGMA user_version")), (0, STEPS.len() as i64));
+    }
+
     #[test]
     fn reopens_and_survives_damage() {
         let tmp = tempfile::tempdir().unwrap();
