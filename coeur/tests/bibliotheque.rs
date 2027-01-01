@@ -271,6 +271,26 @@ fn folders_come_and_go() {
     assert!(find(&l, "A")["id"] == id && find(&l, "A")["favorite"].is_i64());
 }
 
+/// Le même dossier, atteint par un autre chemin : il ne doit pas entrer deux fois.
+#[test]
+fn one_folder_two_paths() {
+    let h = Home::new();
+    h.put("son.mp3", "Albums/a.mp3");
+    h.add(&h.music);
+    let link = h.data.join("raccourci");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&h.music, &link).unwrap();
+    // Sous Windows, une jonction : elle ne demande aucun droit particulier.
+    #[cfg(windows)]
+    assert!(std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(&link).arg(&h.music).output().unwrap().status.success());
+    assert_eq!(h.refuse("add_folder", json!({ "path": link })), "Ce dossier est déjà dans ta bibliothèque.");
+    assert!(h.refuse("add_folder", json!({ "path": link.join("Albums") })).contains("déjà compris dans"));
+    if cfg!(windows) {
+        assert!(h.refuse("add_folder", json!({ "path": h.music.to_string_lossy().to_uppercase() })).contains("déjà dans"));
+    }
+    assert_eq!(h.library()["tracks"].as_array().unwrap().len(), 1);
+}
+
 #[test]
 fn osu_songs() {
     let h = Home::new();

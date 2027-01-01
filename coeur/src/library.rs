@@ -102,12 +102,14 @@ pub fn read(core: &Core) -> Res<Library> {
     Ok(Library { tracks, folders, playlists, aside })
 }
 
-/// Windows ne distingue pas les majuscules dans les chemins.
-fn same_case(p: &Path) -> PathBuf {
+/// L'endroit que désigne un chemin, quelle que soit la façon de l'écrire : un nom court (« RUNNER~1 »), un lien
+/// vers un autre dossier, ou des majuscules, que Windows ne distingue pas.
+fn place(p: &Path) -> PathBuf {
+    let real = std::fs::canonicalize(p).unwrap_or_else(|_| p.into());
     if cfg!(windows) {
-        p.to_string_lossy().to_lowercase().into()
+        real.to_string_lossy().to_lowercase().into()
     } else {
-        p.into()
+        real
     }
 }
 
@@ -126,7 +128,7 @@ pub fn add_folder(core: &Arc<Core>, path: &str) -> Res<()> {
         let tx = db.transaction()?;
         let known: Vec<String> = tx.prepare("SELECT path FROM folders")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
         for k in &known {
-            let (new, old) = (same_case(&dir), same_case(Path::new(k)));
+            let (new, old) = (place(&dir), place(Path::new(k)));
             if new.starts_with(&old) {
                 return Err(if new == old { "Ce dossier est déjà dans ta bibliothèque.".into() } else { Error(format!("Ce dossier est déjà compris dans « {k} ».")) });
             }
