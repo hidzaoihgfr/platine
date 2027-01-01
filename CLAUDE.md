@@ -26,8 +26,9 @@
 - Le PC : `coeur/src/phone.rs` (inviter, reconnaître, oublier), `server.rs` (la porte, port 4533), `proof.rs` (les signatures). L'appli refait les mêmes calculs dans `iphone/Sources/App/Proof.swift` : des valeurs communes sont vérifiées des deux côtés.
 - Un iPhone ne peut demander que ce que liste `ALLOWED` dans `server.rs`. Il ne voit jamais les dossiers du PC.
 - `iphone/Sources/Modele/` : la logique, sans écran ni son, vérifiable sous Linux. Les mêmes règles que `src/lib/library.ts` et `queue.ts` : changer l'un, c'est changer l'autre.
+- Un morceau arrive du PC en entier, et se joue dès ses premiers octets (`Incoming` et `Loader`) : 0,2 s du doigt au son. Donner l'adresse du PC au lecteur d'Apple pouvait prendre plus d'une seconde en MP3 ; cela ne sert plus que pour les fichiers de plus de 120 Mo.
 - L'iPhone ne lit pas l'Ogg Vorbis (mesuré sur iOS 26.5) : `VorbisWave` le lui présente comme un WAV, décodé au vol.
 - Ce que l'on change loin du PC attend dans `changements.json` et se voit déjà. Un morceau téléchargé que le PC ne montre plus reste sur l'iPhone.
 - iOS 16 au minimum. Le vrai verre d'Apple sert à partir d'iOS 26, seulement pour ce qui flotte.
-- Il n'y a pas de Mac : tout se compile et s'essaie sur GitHub (`.github/workflows/iphone.yml`), avec des photos dans le journal.
+- Il n'y a pas de Mac : tout se compile et s'essaie sur GitHub (`.github/workflows/iphone.yml`), avec des photos dans le journal. Un message d'envoi qui contient « [mesure] » ne fait que chronométrer la lecture. Si les Mac récents manquent : `gh workflow run iphone.yml -f mac=macos-26-intel`.
 - L'appli n'est pas signée : la personne la signe avec son identifiant Apple gratuit, valable sept jours et renouvelé par l'outil du PC. L'identifiant `app.musique.iphone` ne change pas non plus.
