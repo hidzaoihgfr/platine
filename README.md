@@ -19,9 +19,10 @@ Ta musique, rangée sur ton PC, dans une appli à toi : albums, artistes, favori
 
 | Dossier | Rôle |
 |---|---|
-| `coeur/` | Rust, sans fenêtre : dossiers, étiquettes, pochettes, SQLite, envoi des morceaux. Servira aussi à l'iPhone. |
+| `coeur/` | Rust, sans fenêtre : dossiers, étiquettes, pochettes, SQLite, et la porte par laquelle l'iPhone écoute. |
 | `src/` | L'écran : React et TypeScript, dans le verre de Pulse. |
-| `src-tauri/` | La fenêtre Windows (Tauri 2) et l'installateur. |
+| `src-tauri/` | La fenêtre Windows (Tauri 2), l'icône près de l'heure et l'installateur. |
+| `iphone/` | L'appli iPhone, en Swift. Le projet Xcode se fabrique avec `xcodegen`. |
 | `essais/` | Les essais qui pilotent l'appli comme quelqu'un devant son PC. |
 
 Tes données sont dans `%APPDATA%\app.musique.bureau` : la bibliothèque, les pochettes réduites, et `erreurs.txt` s'il y a eu un problème. Ce nom ne dépend pas de celui de l'appli : la renommer ne fera rien perdre.
@@ -38,4 +39,8 @@ cargo test -p coeur  # de vrais fichiers, et tout ce qui peut leur arriver
 npm run build; cargo build -p coeur --examples; node essais/ecran.mjs   # l'écran entier
 ```
 
-Sur GitHub, chaque envoi est compilé et essayé sur un vrai Windows, et l'installateur est joint au résultat.
+Sur GitHub, chaque envoi est compilé et essayé sur un vrai Windows, et dans un iPhone simulé sur un Mac. L'installateur et `Platine.ipa` sont joints au résultat.
+
+## Entre l'iPhone et le PC
+
+Le PC montre un code dans un QR code, qui ne sert qu'une fois. L'iPhone et le PC en tirent la même clé, chacun de son côté, puis chaque demande est signée avec elle : le code et la clé ne passent jamais par le Wi-Fi. Un appareil inconnu, ou retiré dans les réglages, n'a accès à rien. La musique elle-même n'est pas chiffrée : elle ne sort pas du réseau de la maison.

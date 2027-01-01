@@ -14,7 +14,7 @@
 - L'identifiant `app.musique.bureau` ne change pas, même si l'appli change de nom : c'est lui qui retrouve la bibliothèque.
 
 ## Technique
-- `coeur/` ne connaît ni la fenêtre ni Windows : l'iPhone s'en servira aussi. Tout ce que l'écran demande passe par `Core::call`.
+- `coeur/` ne connaît ni la fenêtre ni Windows. Tout ce que l'écran demande passe par `Core::call`.
 - Changer ce qui est lu dans les fichiers : augmenter `READER` dans `coeur/src/scan.rs`, pour que tout soit relu.
 - Changer la base : ajouter une étape à `STEPS` dans `coeur/src/db.rs`, sans toucher aux précédentes.
 - La musique arrive à l'écran par l'adresse `musique:`, par bouts d'un méga-octet (`coeur/src/media.rs`). Dans les essais, le même code répond sous `/musique`.
@@ -22,6 +22,12 @@
 - `.glass` sans flou pour ce qui ne bouge pas ; le vrai flou est réservé à ce qui passe devant autre chose.
 - Publier : un envoi sur `main` dont le message commence par « Publier », avec le numéro changé dans `package.json` et `NOUVEAUTES.md`. Seulement quand on le demande.
 
-## Prochaines étapes
-1. L'iPhone : un serveur sur le réseau de la maison, un QR code dans les réglages, des appareils autorisés un par un.
-2. L'appli iPhone, en Swift, compilée sur GitHub : il n'y a pas de Mac.
+## L'iPhone
+- Le PC : `coeur/src/phone.rs` (inviter, reconnaître, oublier), `server.rs` (la porte, port 4533), `proof.rs` (les signatures). L'appli refait les mêmes calculs dans `iphone/Sources/App/Proof.swift` : des valeurs communes sont vérifiées des deux côtés.
+- Un iPhone ne peut demander que ce que liste `ALLOWED` dans `server.rs`. Il ne voit jamais les dossiers du PC.
+- `iphone/Sources/Modele/` : la logique, sans écran ni son, vérifiable sous Linux. Les mêmes règles que `src/lib/library.ts` et `queue.ts` : changer l'un, c'est changer l'autre.
+- L'iPhone ne lit pas l'Ogg Vorbis (mesuré sur iOS 26.5) : `VorbisWave` le lui présente comme un WAV, décodé au vol.
+- Ce que l'on change loin du PC attend dans `changements.json` et se voit déjà. Un morceau téléchargé que le PC ne montre plus reste sur l'iPhone.
+- iOS 16 au minimum. Le vrai verre d'Apple sert à partir d'iOS 26, seulement pour ce qui flotte.
+- Il n'y a pas de Mac : tout se compile et s'essaie sur GitHub (`.github/workflows/iphone.yml`), avec des photos dans le journal.
+- L'appli n'est pas signée : la personne la signe avec son identifiant Apple gratuit, valable sept jours et renouvelé par l'outil du PC. L'identifiant `app.musique.iphone` ne change pas non plus.

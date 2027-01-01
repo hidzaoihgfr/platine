@@ -85,13 +85,21 @@ struct Page<Content: View>: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.immediately)
         .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: barsHeight(player)) }
-        .modifier(When(refresh) { $0.refreshable { await Everything.shared.store.refresh() } })
+        .modifier(Refresh(on: refresh))
         .background { Silk(picture: picture) }
         // L'heure et la batterie restent lisibles quand la page passe dessous.
         .overlay(alignment: .top) {
             LinearGradient(colors: [Color.night.opacity(picture == nil ? 0.85 : 0.25), Color.night.opacity(0)], startPoint: .top, endPoint: .bottom)
                 .frame(height: 12).ignoresSafeArea(edges: .top).allowsHitTesting(false)
         }
+    }
+}
+
+/// Tirer la page vers le bas va voir ce qui est nouveau sur le PC.
+private struct Refresh: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on { content.refreshable { await Everything.shared.store.refresh() } } else { content }
     }
 }
 
