@@ -69,3 +69,28 @@ jobs:
           name: Images des essais
           path: essais/resultats
           if-no-files-found: ignore
+
+  # Une version se publie quand l'envoi s'appelle « Publier… ». C'est le fichier qui vient de réussir les essais qui part.
+  publier:
+    needs: windows
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Publier')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Platine pour Windows
+          path: sortie
+      - name: Mettre en ligne
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(node -p "require('./package.json').version")
+          awk -v v="$v" '/^## /{on=index($0,"## " v " | ")==1; next} on && /^- /' NOUVEAUTES.md > points.md
+          if [ ! -s points.md ]; then echo "NOUVEAUTES.md ne dit rien de la $v : rien n'est publié."; exit 1; fi
+          mv sortie/*-setup.exe Platine-setup.exe
+          sha256sum Platine-setup.exe
+          gh release create "v$v" Platine-setup.exe --target "$GITHUB_SHA" --title "Platine $v" --notes-file points.md

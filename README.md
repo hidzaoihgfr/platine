@@ -2,6 +2,8 @@
 
 Ta musique, rangée sur ton PC, dans une appli à toi : albums, artistes, favoris, playlists. Sans compte, sans pub, sans internet.
 
+**[Télécharger Platine pour Windows](https://github.com/hidzaoihgfr/platine/releases/latest/download/Platine-setup.exe)**. Windows prévient que l'appli n'est pas signée : « Informations complémentaires », puis « Exécuter quand même ».
+
 « Platine » est un nom provisoire.
 
 ## Ce qu'elle fait

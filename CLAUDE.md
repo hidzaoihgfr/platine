@@ -20,6 +20,7 @@
 - La musique arrive à l'écran par l'adresse `musique:`, par bouts d'un méga-octet (`coeur/src/media.rs`). Dans les essais, le même code répond sous `/musique`.
 - Deux lecteurs se relaient dans `src/lib/player.ts` : le suivant se prépare vingt secondes avant la fin.
 - `.glass` sans flou pour ce qui ne bouge pas ; le vrai flou est réservé à ce qui passe devant autre chose.
+- Publier : un envoi sur `main` dont le message commence par « Publier », avec le numéro changé dans `package.json` et `NOUVEAUTES.md`. Seulement quand on le demande.
 
 ## Prochaines étapes
 1. L'iPhone : un serveur sur le réseau de la maison, un QR code dans les réglages, des appareils autorisés un par un.
