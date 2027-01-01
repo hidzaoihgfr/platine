@@ -7,20 +7,24 @@ on:
   workflow_dispatch:
     inputs:
       mac:
-        description: Quel Mac (les récents manquent parfois chez GitHub)
+        description: Quel Mac (les récents, « macos-26 », manquent souvent chez GitHub)
         type: choice
         options: [macos-26-intel, macos-26]
+      passage:
+        description: Ou bien le numéro d'un passage réussi, pour mettre son fichier en ligne sans rien refaire
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: iphone-${{ github.ref }}-${{ inputs.mac || 'macos-26' }}
+  group: iphone-${{ github.ref }}-${{ inputs.passage || inputs.mac || 'macos-26-intel' }}
   cancel-in-progress: true
 
 jobs:
   iphone:
-    runs-on: ${{ inputs.mac || 'macos-26' }}
+    if: ${{ !inputs.passage }}
+    runs-on: ${{ inputs.mac || 'macos-26-intel' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -105,21 +109,33 @@ jobs:
   # Avec une version qui se publie, l'appli iPhone part aussi. C'est le fichier qui vient de réussir les essais.
   publier:
     needs: iphone
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Publier')
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (inputs.passage || (needs.iphone.result == 'success' && github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Publier'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PASSAGE: ${{ inputs.passage }}
     steps:
       - uses: actions/checkout@v4
+      - name: Ce passage a tout réussi
+        if: ${{ inputs.passage }}
+        run: test "$(gh run view "$PASSAGE" --json conclusion,workflowName -q '.workflowName + " " + .conclusion')" = "iPhone success"
       - uses: actions/download-artifact@v4
         with:
           name: Platine pour iPhone
+          run-id: ${{ inputs.passage || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Joindre à la version
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           v=$(node -p "require('./package.json').version")
+          # C'est bien cette version, sous le nom qui ne change jamais.
+          unzip -p Platine.ipa Payload/Platine.app/Info.plist > info.plist
+          python3 -c "import plistlib; p = plistlib.load(open('info.plist', 'rb')); print(p['CFBundleIdentifier'], p['CFBundleShortVersionString'])" | tee est.txt
+          [ "$(cat est.txt)" = "app.musique.iphone $v" ]
+          sha256sum Platine.ipa
           # La version naît quand Windows a réussi ses essais : on l'attend.
           for i in $(seq 1 80); do gh release view "v$v" > /dev/null 2>&1 && break; sleep 30; done
           gh release upload "v$v" Platine.ipa

@@ -30,5 +30,6 @@
 - L'iPhone ne lit pas l'Ogg Vorbis (mesuré sur iOS 26.5) : `VorbisWave` le lui présente comme un WAV, décodé au vol.
 - Ce que l'on change loin du PC attend dans `changements.json` et se voit déjà. Un morceau téléchargé que le PC ne montre plus reste sur l'iPhone.
 - iOS 16 au minimum. Le vrai verre d'Apple sert à partir d'iOS 26, seulement pour ce qui flotte.
-- Il n'y a pas de Mac : tout se compile et s'essaie sur GitHub (`.github/workflows/iphone.yml`), avec des photos dans le journal. Un message d'envoi qui contient « [mesure] » ne fait que chronométrer la lecture. Si les Mac récents manquent : `gh workflow run iphone.yml -f mac=macos-26-intel`.
+- Il n'y a pas de Mac : tout se compile et s'essaie sur GitHub (`.github/workflows/iphone.yml`), avec des photos dans le journal. Un message d'envoi qui contient « [mesure] » ne fait que chronométrer la lecture. Les Mac récents y manquent souvent : les essais passent sur `macos-26-intel`. Ces machines sont débordées : lire les lignes `MACHINE` du journal avant d'accuser l'appli d'être lente.
+- Le fichier d'un passage déjà réussi se met en ligne sans rien refaire : `gh workflow run iphone.yml -f passage=<numéro>`. Là aussi, seulement quand on le demande.
 - L'appli n'est pas signée : la personne la signe avec son identifiant Apple gratuit, valable sept jours et renouvelé par l'outil du PC. L'identifiant `app.musique.iphone` ne change pas non plus.

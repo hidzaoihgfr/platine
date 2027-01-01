@@ -19,7 +19,7 @@ if [ "$1" != logique ]; then
   # Entre l'iPhone et le PC, quelqu'un qui note ce qui passe.
   python3 essais/temoin.py 4600 4533 > temoin.txt 2>&1 &
   # Et quelqu'un qui note ce qui occupe le Mac.
-  python3 essais/temoin.py machine "$IPHONE" > machine.txt 2>&1 &
+  python3 essais/temoin.py machine > machine.txt 2>&1 &
   trap 'kill %1 %2 %3 2>/dev/null' EXIT
   sleep 1
   curl -s -d "{\"path\":\"$home/Musique\"}" http://127.0.0.1:4990/commande/add_folder

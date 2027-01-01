@@ -1,7 +1,7 @@
 """Note ce qui se passe pendant les essais.
 temoin.py <port> <port du PC> : se place entre l'iPhone et le PC, et note chaque demande avec l'heure.
-temoin.py machine <iPhone simulé> : note ce qui occupe le Mac, et ce que fait l'appli quand son écran se bloque."""
-import asyncio, re, subprocess, sys, threading, time
+temoin.py machine : note ce qui occupe le Mac, toutes les deux secondes. Un essai lent sur un Mac débordé ne dit rien de l'appli."""
+import asyncio, re, subprocess, sys, time
 
 
 def occupied():
@@ -23,31 +23,8 @@ def occupied():
                 names = None
 
 
-def stuck(iphone):
-    log = ["xcrun", "simctl", "spawn", iphone, "log", "stream", "--style", "compact", "--predicate", 'subsystem == "app.musique.iphone"']
-    for l in subprocess.Popen(log, stdout=subprocess.PIPE, text=True, errors="replace").stdout:
-        if "écran bloqué" not in l:
-            continue
-        app = subprocess.run(["pgrep", "-x", "Platine"], capture_output=True, text=True).stdout.split()
-        if not app:
-            continue
-        said = subprocess.run(["sample", app[-1], "1", "-mayDie", "-file", "/tmp/pile.txt"], capture_output=True, text=True)
-        try:
-            text = open("/tmp/pile.txt", errors="replace").read()
-        except OSError:
-            text = said.stderr
-        print(time.strftime("%H:%M:%S"), "écran bloqué, l'appli attend ici :", *main_thread(text), sep="\n  ", flush=True)
-
-
-def main_thread(text):
-    """Les derniers appels du fil de l'écran, dans ce que « sample » a vu."""
-    m = re.search(r"com\.apple\.main-thread.*?(?=\n {4}\d+ Thread_|\nTotal number)", text, re.S)
-    return (m[0] if m else text).strip().split("\n")[-26:]
-
-
 if sys.argv[1] == "machine":
-    threading.Thread(target=occupied, daemon=True).start()
-    stuck(sys.argv[2])
+    occupied()
     sys.exit()
 
 here, there = int(sys.argv[1]), int(sys.argv[2])
