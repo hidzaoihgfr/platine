@@ -1,0 +1,189 @@
+import XCTest
+
+/// Quelqu'un prend l'iPhone en main : le vrai serveur du PC tourne à côté, avec de vrais morceaux.
+final class ParcoursTests: XCTestCase {
+    private let app = XCUIApplication()
+    private let bench = ProcessInfo.processInfo.environment["BANC"] ?? "http://127.0.0.1:4990"
+
+    override func setUp() { continueAfterFailure = false }
+
+    // MARK: De quoi faire
+
+    /// Ce que l'écran du PC demanderait.
+    @discardableResult
+    private func pc(_ name: String, _ args: [String: Any] = [:]) throws -> Any? {
+        var r = URLRequest(url: URL(string: "\(bench)/commande/\(name)")!)
+        r.httpMethod = "POST"
+        r.httpBody = try JSONSerialization.data(withJSONObject: args)
+        let done = expectation(description: name)
+        var out: [String: Any]?
+        URLSession.shared.dataTask(with: r) { d, _, _ in
+            out = d.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+            done.fulfill()
+        }.resume()
+        wait(for: [done], timeout: 15)
+        return try XCTUnwrap(out, "le PC ne répond pas")["ok"]
+    }
+    private func invitation() throws -> [String: Any] {
+        try pc("phone_invite")
+        return try XCTUnwrap((try pc("phone") as? [String: Any])?["invitation"] as? [String: Any])
+    }
+    private func tracks() throws -> [[String: Any]] { try XCTUnwrap((try pc("library") as? [String: Any])?["tracks"] as? [[String: Any]]) }
+
+    private func photo(_ name: String) {
+        guard let dir = ProcessInfo.processInfo.environment["PHOTOS"] else { return }
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
+    }
+    private func until(_ what: String, _ seconds: TimeInterval = 15, _ test: () -> Bool) {
+        let end = Date().addingTimeInterval(seconds)
+        while !test() {
+            if Date() > end {
+                photo("échec")
+                print("ÉCRAN|\(app.debugDescription.prefix(6000))")
+                return XCTFail(what)
+            }
+            usleep(80_000)
+        }
+    }
+    private func see(_ e: XCUIElement, _ seconds: TimeInterval = 15) { until("absent : \(e)", seconds) { e.exists } }
+    private func button(_ label: String) -> XCUIElement { app.buttons[label].firstMatch }
+    private func tap(_ label: String) {
+        let b = button(label)
+        until("impossible à toucher : \(label)") { b.exists && b.isHittable }
+        b.tap()
+    }
+    /// Le titre affiché par le petit lecteur.
+    private var playing: String { app.otherElements["petit lecteur"].firstMatch.label.replacingOccurrences(of: "Lecture en cours : ", with: "") }
+    private var isPlaying: Bool { app.buttons["lire"].firstMatch.label == "Pause" }
+
+    // MARK: Le parcours
+
+    func testEverything() throws {
+        app.launchArguments = ["--neuf"]
+        app.launch()
+        see(app.staticTexts["Retrouve la musique de ton PC"])
+        photo("1-accueil")
+
+        // Sans appareil photo : le code se tape, et le PC se trouve tout seul.
+        tap("Entrer un code à la main")
+        let code = try XCTUnwrap(try invitation()["code"] as? String)
+        let field = app.textFields["Code"]
+        see(field)
+        field.tap()
+        field.typeText(code.lowercased())
+        photo("2-code")
+        tap("Se relier")
+        let album = button("Album Marée haute, Nora Velin")
+        see(album, 30)
+        until("les pochettes") { usleep(700_000); return true }
+        photo("3-musique")
+        let devices = (try pc("phone") as? [String: Any])?["devices"] as? [[String: Any]]
+        XCTAssertEqual(devices?.count, 1)
+
+        // Un album s'enchaîne tout seul : MP3, FLAC, puis Vorbis, que l'iPhone ne sait pas lire sans aide.
+        album.tap()
+        see(button("Tout lire"))
+        until("la pochette") { usleep(600_000); return true }
+        photo("4-album")
+        button("Tout lire").tap()
+        until("la lecture") { self.playing == "Premier rivage" && self.isPlaying }
+        var heard: [String] = []
+        let start = Date()
+        until("les trois morceaux, puis le retour au début", 30) {
+            let t = self.playing
+            if heard.last != t { heard.append(t) }
+            return heard.count >= 4 && !self.isPlaying
+        }
+        XCTAssertEqual(heard, ["Premier rivage", "Sel et lumière", "Les bouées", "Premier rivage"])
+        print("MESURE|six secondes de musique en \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
+
+        // Un long morceau, pour le grand lecteur.
+        app.navigationBars.buttons.firstMatch.tap()
+        let long = button("Album Cercle lent, Oriane K")
+        until("l'album long") { if long.exists && long.isHittable { return true }; self.app.swipeUp(); return false }
+        long.tap()
+        tap("Tout lire")
+        until("la lecture") { self.playing == "Spirale" && self.isPlaying }
+        app.otherElements["petit lecteur"].firstMatch.tap()
+        see(app.buttons["lire grand"])
+        tap("Ajouter aux favoris")
+        let bar = app.otherElements["position"].firstMatch
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        until("le milieu du morceau") { let v = bar.value as? String ?? ""; return v.hasPrefix("0:4") }
+        usleep(900_000)
+        photo("5-lecture")
+        until("le favori arrive sur le PC") { ((try? self.tracks()) ?? []).contains { $0["title"] as? String == "Spirale" && $0["favorite"] is Int } }
+        app.buttons["lire grand"].tap()
+        tap("Fermer le lecteur")
+
+        // Chercher, sans accents.
+        tap("Recherche")
+        let search = app.textFields["Chercher"]
+        see(search)
+        search.tap()
+        search.typeText("ete")
+        see(button("Été double, Solane"))
+        usleep(500_000)
+        photo("6-recherche")
+        app.swipeDown()
+
+        // Garder un album, puis éteindre le PC.
+        tap("Musique")
+        app.navigationBars.buttons.firstMatch.tap()
+        until("l'album") { if album.exists && album.isHittable { return true }; self.app.swipeDown(); return false }
+        album.tap()
+        tap("Télécharger")
+        see(button("Téléchargé"), 30)
+        tap("Téléchargés")
+        see(app.staticTexts["Espace utilisé"])
+        usleep(500_000)
+        photo("7-telecharges")
+        try pc("phone_close")
+        tap("Connexion")
+        tap("Actualiser ma musique")
+        until("le PC est parti", 30) { self.app.staticTexts["Il ne répond pas"].exists || self.app.otherElements["état"].firstMatch.label.contains("répond pas") }
+        photo("8-connexion")
+        tap("Musique")
+        tap("Tout lire")
+        until("la lecture sans le PC") { self.playing == "Premier rivage" && self.isPlaying }
+        until("le Vorbis aussi, sans le PC", 20) { self.playing == "Les bouées" && self.isPlaying }
+        photo("9-hors-ligne")
+
+        // Le PC revient : l'iPhone le retrouve seul.
+        try pc("phone_open")
+        tap("Connexion")
+        tap("Chercher mon PC")
+        see(button("Actualiser ma musique"), 30)
+
+        // Fermée puis rouverte, l'appli se retrouve comme on l'a laissée.
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        see(album, 30)
+        XCTAssertTrue(app.otherElements["petit lecteur"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(isPlaying, "la musique ne démarre pas toute seule")
+    }
+
+    /// Le QR code lu par l'appareil photo de l'iPhone ouvre l'appli, qui se relie toute seule.
+    func testLinkFromTheCamera() throws {
+        app.launchArguments = ["--neuf"]
+        app.launch()
+        see(app.staticTexts["Retrouve la musique de ton PC"])
+        let link = try XCTUnwrap(try invitation()["link"] as? String)
+        XCUIDevice.shared.system.open(URL(string: link)!)
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        see(button("Album Marée haute, Nora Velin"), 30)
+
+        // Une playlist créée ici apparaît sur le PC.
+        tap("Playlists")
+        tap("Créer une playlist")
+        let name = app.alerts.textFields.firstMatch
+        see(name)
+        name.typeText("Du soir")
+        app.alerts.buttons["Créer"].tap()
+        see(app.staticTexts["Encore vide"])
+        until("la playlist sur le PC") { ((try? self.pc("library") as? [String: Any])??["playlists"] as? [[String: Any]])?.contains { $0["name"] as? String == "Du soir" } ?? false }
+        photo("10-playlist")
+    }
+}

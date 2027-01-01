@@ -10,7 +10,8 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "1"
-    TARGETED_DEVICE_FAMILY: "1,2"
+    TARGETED_DEVICE_FAMILY: "1"
+    SWIFT_STRICT_CONCURRENCY: minimal
     CODE_SIGN_STYLE: Automatic
     SWIFT_OBJC_BRIDGING_HEADER: Sources/Platine-Bridging-Header.h
 targets:
@@ -21,7 +22,30 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.musique.iphone
-        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_NAME: Platine
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Platine
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: fr
+        CFBundleURLTypes:
+          - CFBundleURLName: app.musique.iphone
+            CFBundleURLSchemes: [platine]
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: { UIColorName: Fond }
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIBackgroundModes: [audio]
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
+        # Sans cela, iOS refuserait de parler au PC : sur le réseau de la maison, il n'y a pas de « https ».
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        NSLocalNetworkUsageDescription: Platine écoute la musique rangée sur ton PC, à travers ton Wi-Fi.
+        NSCameraUsageDescription: Platine lit le QR code affiché sur ton PC.
+        ITSAppUsesNonExemptEncryption: false
   PlatineTests:
     type: bundle.unit-test
     platform: iOS
@@ -35,11 +59,23 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+        SWIFT_OBJC_BRIDGING_HEADER: ""
+  PlatineUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Platine
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_OBJC_BRIDGING_HEADER: ""
 schemes:
   Platine:
     build:
       targets:
         Platine: all
         PlatineTests: [test]
+        PlatineUITests: [test]
     test:
-      targets: [PlatineTests]
+      targets: [PlatineTests, PlatineUITests]

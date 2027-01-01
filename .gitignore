@@ -10,3 +10,7 @@ essais/resultats
 iphone/*.xcodeproj
 iphone/build
 iphone/Info.plist
+photos
+essais-*.txt
+cargo.txt
+iphone/*.txt
