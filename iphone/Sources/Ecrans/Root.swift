@@ -92,6 +92,11 @@ struct Page<Content: View>: View {
             LinearGradient(colors: [Color.night.opacity(picture == nil ? 0.85 : 0.25), Color.night.opacity(0)], startPoint: .top, endPoint: .bottom)
                 .frame(height: 12).ignoresSafeArea(edges: .top).allowsHitTesting(false)
         }
+        // Et ce qui passe derrière les barres s'efface en descendant.
+        .overlay(alignment: .bottom) {
+            LinearGradient(stops: [.init(color: Color.night.opacity(0), location: 0), .init(color: Color.night.opacity(0.62), location: 0.62), .init(color: Color.night.opacity(0.8), location: 1)], startPoint: .top, endPoint: .bottom)
+                .frame(height: barsHeight(player) * 0.9).ignoresSafeArea(edges: .bottom).allowsHitTesting(false)
+        }
     }
 }
 
