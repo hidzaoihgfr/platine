@@ -153,7 +153,8 @@ final class Store: ObservableObject {
         edits += 1
         Disk.write(changes, "changements.json")
         overlay()
-        Task { try? await flush() }
+        // Loin du PC, inutile de le chercher à chaque geste : tout partira quand il reviendra.
+        if link.state == .connected { Task { try? await flush() } }
     }
 
     /// Dit au PC ce qui a changé, dans l'ordre. Sans lui, cela attendra.

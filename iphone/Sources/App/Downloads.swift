@@ -123,6 +123,11 @@ final class Downloads: NSObject, ObservableObject {
     /// Fait correspondre les fichiers à ce qui est choisi : ce qui manque arrive, ce qui ne sert plus s'en va.
     func tidy() {
         guard store.known else { return }
+        // Une playlist supprimée n'a plus rien à garder.
+        kept.removeAll { k in
+            if case let .playlist(id) = k { return !store.playlists.contains { $0.id == id } }
+            return false
+        }
         var why: [Int: Set<Kept>] = [:]
         var order: [Int] = []
         for k in kept {

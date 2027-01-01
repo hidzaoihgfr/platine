@@ -111,7 +111,7 @@ fn verify(core: &Core, q: Proof, method: &Method, uri: &Uri, body: &[u8], lasts:
     if !proof::check(&key, &[method.as_str(), uri.path(), &q.t.to_string(), &proof::digest(body)], &q.s) {
         return Err(refuse("signature"));
     }
-    if (seconds() - q.t).abs() > lasts {
+    if seconds().abs_diff(q.t) > lasts as u64 {
         return Err(refuse("heure"));
     }
     phone::saw(core, &q.a);

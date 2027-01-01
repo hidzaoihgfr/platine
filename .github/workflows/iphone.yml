@@ -3,7 +3,7 @@ name: iPhone
 # L'appli iPhone est compilée et essayée sur un Mac de GitHub, dans un simulateur d'iPhone.
 on:
   push:
-    paths: ["iphone/**", "coeur/**", ".github/workflows/iphone.yml"]
+    paths: ["iphone/**", "coeur/**", "essais/iphone.sh", "package.json", ".github/workflows/iphone.yml"]
   workflow_dispatch:
     inputs:
       mac:
@@ -62,7 +62,8 @@ jobs:
       - name: Platine.ipa
         run: |
           cd iphone
-          xcodebuild build -project Platine.xcodeproj -scheme Platine -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath ipa CODE_SIGNING_ALLOWED=NO > ipa.txt 2>&1 || (grep -E "error:" ipa.txt | sort -u | head -40; exit 1)
+          xcodebuild build -project Platine.xcodeproj -scheme Platine -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath ipa CODE_SIGNING_ALLOWED=NO \
+            MARKETING_VERSION="$(node -p "require('../package.json').version")" CURRENT_PROJECT_VERSION=${{ github.run_number }} > ipa.txt 2>&1 || (grep -E "error:" ipa.txt | sort -u | head -40; exit 1)
           mkdir -p Payload && cp -R ipa/Build/Products/Release-iphoneos/Platine.app Payload/
           lipo -info Payload/Platine.app/Platine
           /usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" -c "Print CFBundleShortVersionString" -c "Print MinimumOSVersion" -c "Print UIBackgroundModes" -c "Print NSAppTransportSecurity" -c "Print CFBundleIcons" Payload/Platine.app/Info.plist
@@ -77,3 +78,25 @@ jobs:
           name: Images de l'iPhone
           path: photos
           if-no-files-found: ignore
+
+  # Avec une version qui se publie, l'appli iPhone part aussi. C'est le fichier qui vient de réussir les essais.
+  publier:
+    needs: iphone
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Publier')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Platine pour iPhone
+      - name: Joindre à la version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(node -p "require('./package.json').version")
+          # La version naît quand Windows a réussi ses essais : on l'attend.
+          for i in $(seq 1 80); do gh release view "v$v" > /dev/null 2>&1 && break; sleep 30; done
+          gh release upload "v$v" Platine.ipa
