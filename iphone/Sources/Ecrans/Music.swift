@@ -76,18 +76,18 @@ struct MusicScreen: View {
     }
 }
 
-/// Le PC ne répond pas : on le dit, sans empêcher d'écouter ce qui est là.
+/// Ni PC ni web : on le dit, sans empêcher d'écouter ce qui est là.
 struct Away: View {
     @EnvironmentObject private var link: Link
     @EnvironmentObject private var nav: Nav
     @EnvironmentObject private var store: Store
 
     var body: some View {
-        if store.known, link.state == .away || link.state == .stranger {
+        if store.known, link.source == .none, link.state == .away || link.state == .stranger {
             Button { nav.open(.pc) } label: {
                 HStack(spacing: 10) {
                     Image(systemName: link.state == .stranger ? "lock" : "wifi.slash").font(.footnote.weight(.semibold)).foregroundStyle(Color.alert)
-                    Text(link.state == .stranger ? "Ton PC ne connaît plus cet iPhone" : "Ton PC ne répond pas : il reste ce qui est téléchargé").font(.subheadline).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(link.state == .stranger ? "Ton PC ne connaît plus cet iPhone" : link.pass == nil ? "Ton PC ne répond pas : il reste ce qui est téléchargé" : "Pas de réseau : il reste ce qui est téléchargé").font(.subheadline).lineLimit(2).multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 11)

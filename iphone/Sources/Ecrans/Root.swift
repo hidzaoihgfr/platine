@@ -237,6 +237,9 @@ struct MiniPlayer: View {
             .accessibilityLabel("Lecture en cours : \(t.title)")
             .accessibilityAction(named: "Ouvrir le lecteur") { open() }
             .accessibilityIdentifier("petit lecteur")
+            #if DEBUG
+            .accessibilityValue(player.history)
+            #endif
         }
     }
     private func open() { withAnimation(.spring(response: 0.42, dampingFraction: 0.88)) { nav.playerOpen = true } }

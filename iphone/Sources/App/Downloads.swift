@@ -20,6 +20,15 @@ final class Downloads: NSObject, ObservableObject {
     @Published private(set) var files: [Int: File] = [:]
     /// Ce qui est en route.
     @Published private(set) var coming: Set<Int> = []
+    /// Télécharger aussi avec le forfait : seulement si on le demande.
+    @Published var spends = UserDefaults.standard.bool(forKey: "forfait") {
+        didSet {
+            UserDefaults.standard.set(spends, forKey: "forfait")
+            restart { _ in true }
+        }
+    }
+    /// Ceux que l'on vient d'arrêter pour les reprendre autrement : leur fin ne veut rien dire.
+    private var ignored: Set<Int> = []
 
     private let link: Link
     private let store: Store
@@ -36,7 +45,8 @@ final class Downloads: NSObject, ObservableObject {
         let c = URLSessionConfiguration.background(withIdentifier: Downloads.name)
         c.isDiscretionary = false
         c.sessionSendsLaunchEvents = true
-        c.allowsCellularAccess = false
+        // Chaque téléchargement dit s'il a le droit de passer par le forfait.
+        c.allowsCellularAccess = true
         c.httpMaximumConnectionsPerHost = 3
         c.timeoutIntervalForResource = 20 * 3600
         return URLSession(configuration: c, delegate: self, delegateQueue: nil)
@@ -80,7 +90,17 @@ final class Downloads: NSObject, ObservableObject {
         kept.insert(k, at: 0)
         failed = [:]
         tidy()
-        if link.state != .connected { notices.say("Le téléchargement commencera dès que ton PC répondra.") }
+        if let w = waits { notices.say(w == .wifi ? "Le téléchargement attend le Wi-Fi. Pour te servir de ton forfait : onglet Téléchargés." : w == .pc ? "Le téléchargement commencera dès que ton PC répondra." : "Le téléchargement commencera dès que tu auras du réseau.") }
+    }
+
+    enum Wait { case pc, network, wifi }
+    /// Ce qui manque pour télécharger, s'il manque quelque chose.
+    var waits: Wait? {
+        switch link.source {
+        case .pc: return nil
+        case .web: return link.cellular && !spends ? .wifi : nil
+        case .none: return link.pass == nil ? .pc : .network
+        }
     }
     func drop(_ k: Kept) {
         kept.removeAll { $0 == k }
@@ -150,14 +170,38 @@ final class Downloads: NSObject, ObservableObject {
             coming.subtract(unwanted)
             session.getAllTasks { $0.filter { $0.taskDescription.flatMap(Int.init).map(unwanted.contains) ?? false }.forEach { $0.cancel() } }
         }
-        guard link.state == .connected else { return }
+        // Le PC est peut-être là : inutile de commencer par internet.
+        guard link.source != .none, link.state != .searching else { return }
         for id in order where files[id] == nil && !coming.contains(id) && (failed[id].map { $0 < Date() } ?? true) {
-            guard let t = store.index.byId[id], store.fromPc(id), let url = link.address("/audio/\(id).\(t.kind)") else { continue }
-            let task = session.downloadTask(with: url)
+            guard let t = store.index.byId[id], store.fromPc(id), let url = link.address(of: t, lasts: 6 * 86_400) else { continue }
+            var ask = URLRequest(url: url)
+            ask.allowsCellularAccess = spends
+            let task = session.downloadTask(with: ask)
             task.taskDescription = String(id)
             task.countOfBytesClientExpectsToReceive = Int64(t.size)
             coming.insert(id)
             task.resume()
+        }
+    }
+
+    /// Le PC est revenu, ou vient de partir : ce qui est en route reprend par le bon chemin.
+    func reroute() {
+        guard link.source != .none else { return }
+        let web = link.source == .web
+        restart { ($0.originalRequest?.url?.query?.contains("X-Amz-") ?? false) != web }
+    }
+
+    private func restart(_ which: @escaping (URLSessionTask) -> Bool) {
+        session.getAllTasks { all in
+            let these = all.filter { which($0) }
+            Task { @MainActor in
+                for t in these {
+                    self.ignored.insert(t.taskIdentifier)
+                    if let id = t.taskDescription.flatMap(Int.init) { self.coming.remove(id) }
+                    t.cancel()
+                }
+                self.tidy()
+            }
         }
     }
 
@@ -175,7 +219,8 @@ final class Downloads: NSObject, ObservableObject {
         if let p = t.picture { Task { await covers.keep(p) } }
     }
 
-    private func ended(_ id: Int, ok: Bool) {
+    private func ended(_ id: Int, ok: Bool, task: Int) {
+        if ignored.remove(task) != nil { return }
         coming.remove(id)
         if ok { failed[id] = nil } else { failed[id] = Date().addingTimeInterval(60) }
     }
@@ -192,8 +237,8 @@ extension Downloads: URLSessionDownloadDelegate {
     }
     nonisolated func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let id = task.taskDescription.flatMap(Int.init) else { return }
-        let ok = error == nil && (task.response as? HTTPURLResponse)?.statusCode == 200
-        Task { @MainActor in ended(id, ok: ok) }
+        let ok = error == nil && (task.response as? HTTPURLResponse)?.statusCode == 200, number = task.taskIdentifier
+        Task { @MainActor in ended(id, ok: ok, task: number) }
     }
     nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession s: URLSession) {
         Task { @MainActor in

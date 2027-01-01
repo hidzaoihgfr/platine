@@ -2,7 +2,7 @@ import CoreImage
 import SwiftUI
 import UIKit
 
-/// Les pochettes : en mémoire, puis sur l'iPhone, puis sur le PC.
+/// Les pochettes : en mémoire, puis sur l'iPhone, puis sur le PC ou le web.
 @MainActor
 final class Covers: ObservableObject {
     private let link: Link
@@ -31,7 +31,7 @@ final class Covers: ObservableObject {
         let f = file(name, small)
         if let i = memory.object(forKey: f as NSString) { return i }
         if let job = coming[f] { return await job.value }
-        let url = link.address("/pochette/\(f)")
+        let url = link.address(cover: f)
         let job = Task.detached(priority: .userInitiated) { () -> UIImage? in
             for dir in [Covers.kept, Covers.cache] {
                 if let d = try? Data(contentsOf: dir.appendingPathComponent(f)), let i = UIImage(data: d) { return i.preparingForDisplay() ?? i }

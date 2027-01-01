@@ -57,7 +57,8 @@ final class Everything {
         // Les essais repartent d'une appli toute neuve.
         if CommandLine.arguments.contains("--neuf") {
             Disk.erase()
-            Secrets.write(nil)
+            Secrets.write(nil, .pc)
+            Secrets.write(nil, .web)
             for k in UserDefaults.standard.dictionaryRepresentation().keys { UserDefaults.standard.removeObject(forKey: k) }
         }
         if CommandLine.arguments.contains("--neuf") || CommandLine.arguments.contains("--relire") { Incoming.empty() }
@@ -71,7 +72,15 @@ final class Everything {
         link.onConnect = { [unowned self] in
             Task {
                 await store.sync()
-                downloads.tidy()
+                downloads.reroute()
+            }
+        }
+        // Loin du PC, sa copie en ligne prend le relais.
+        link.onLeave = { [unowned self] in
+            guard link.source == .web else { return }
+            Task {
+                await store.sync()
+                downloads.reroute()
             }
         }
         store.onChange = { [unowned self] in
@@ -107,9 +116,16 @@ final class Everything {
     private func look() async {
         ticks += 1
         switch link.state {
-        case .connected: if ticks % 4 == 0 { await store.sync() }
-        // Un coup d'œil là où il était ne coûte rien. Dans toute la maison, une fois par minute suffit.
-        case .away: await link.find(near: ticks % 12 != 0)
+        case .connected:
+            if ticks % 4 == 0 { await store.sync() }
+            if ticks % 12 == 0 { downloads.tidy() }
+        // Un coup d'œil là où il était ne coûte rien. Chercher mieux, une fois par minute suffit, et moins encore si le web fait l'affaire.
+        case .away:
+            await link.find(near: ticks % (link.source == .web ? 60 : 12) != 0)
+            if ticks % 12 == 0, link.source == .web {
+                await store.sync()
+                downloads.tidy()
+            }
         case .searching, .stranger: break
         }
     }

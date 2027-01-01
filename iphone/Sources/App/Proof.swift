@@ -11,25 +11,39 @@ enum Proof {
     /// La clé de cet iPhone, tirée du code que montre le PC.
     static func key(_ code: String, _ device: String) -> Data { mac(Data(code.utf8), ["appareil", device]) }
     static func digest(_ body: Data) -> String { hex(Data(SHA256.hash(data: body))) }
-    static func hex(_ d: Data) -> String { d.map { String(format: "%02x", $0) }.joined() }
+
+    /// De quoi signer les adresses de la copie en ligne.
+    static let sums = Sums(
+        mac: { key, text in Data(HMAC<SHA256>.authenticationCode(for: Data(text.utf8), using: SymmetricKey(data: key))) },
+        digest: { Data(SHA256.hash(data: Data($0.utf8))) }
+    )
+
+    /// Ouvre ce que le PC a chiffré pour cet iPhone seul.
+    static func unhide(_ sealed: String, _ key: Data) -> Data? {
+        guard let d = unhex(sealed), let box = try? ChaChaPoly.SealedBox(combined: d) else { return nil }
+        return try? ChaChaPoly.open(box, using: SymmetricKey(data: mac(key, ["web"])))
+    }
 }
 
-/// Le trousseau de l'iPhone : la clé qui le relie au PC n'est écrite nulle part ailleurs.
+/// Le trousseau de l'iPhone : ses clés ne sont écrites nulle part ailleurs.
 enum Secrets {
-    private static let place: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "app.musique.iphone", kSecAttrAccount: "pc"]
+    /// Celle qui le relie au PC, et celle qui lit la copie en ligne.
+    enum Name: String { case pc, web }
 
-    static func read() -> Data? {
+    private static func place(_ n: Name) -> [CFString: Any] { [kSecClass: kSecClassGenericPassword, kSecAttrService: "app.musique.iphone", kSecAttrAccount: n.rawValue] }
+
+    static func read(_ n: Name) -> Data? {
         var out: CFTypeRef?
-        let ask = place.merging([kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne]) { $1 }
+        let ask = place(n).merging([kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne]) { $1 }
         return SecItemCopyMatching(ask as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
     }
 
     @discardableResult
-    static func write(_ key: Data?) -> Bool {
-        SecItemDelete(place as CFDictionary)
+    static func write(_ key: Data?, _ n: Name) -> Bool {
+        SecItemDelete(place(n) as CFDictionary)
         guard let key else { return true }
         // Lisible téléphone verrouillé : la musique continue dans la poche.
-        let add = place.merging([kSecValueData: key, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 }
+        let add = place(n).merging([kSecValueData: key, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 }
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 }

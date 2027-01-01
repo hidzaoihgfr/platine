@@ -103,6 +103,28 @@ private struct Face: ViewModifier {
     }
 }
 
+/// Un interrupteur, comme sur le PC : nacré quand il est mis.
+struct Slide: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let on = configuration.isOn
+        Button { configuration.isOn.toggle() } label: {
+            HStack(spacing: 14) {
+                configuration.label.multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Capsule()
+                    .fill(on ? AnyShapeStyle(LinearGradient.pearl) : AnyShapeStyle(Color.white.opacity(0.12)))
+                    .overlay { Capsule().strokeBorder(.white.opacity(0.2), lineWidth: 1) }
+                    .overlay(alignment: on ? .trailing : .leading) { Circle().fill(on ? Color.ink : Color.soft).padding(4) }
+                    .frame(width: 51, height: 31)
+                    .animation(.spring(response: 0.3, dampingFraction: 0.85), value: on)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(Press(scale: 0.99))
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+    }
+}
+
 /// Un bouton rond, en verre.
 struct Round: View {
     let icon: String

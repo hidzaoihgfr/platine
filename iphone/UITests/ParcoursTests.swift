@@ -60,19 +60,20 @@ final class ParcoursTests: XCTestCase {
     private var playing: String { any("petit lecteur").label.replacingOccurrences(of: "Lecture en cours : ", with: "") }
     private var isPlaying: Bool { app.buttons["lire"].firstMatch.label == "Pause" }
 
+    /// Ce que l'appli a joué depuis le dernier choix, et quand. Elle le note elle-même : sur un Mac débordé, l'œil du robot en manquerait.
+    private var history: [(title: String, at: Double)] {
+        (any("petit lecteur").value as? String ?? "").split(separator: ";").compactMap { line in
+            let p = line.split(separator: "|")
+            return p.count == 2 ? (String(p[0]), Double(p[1]) ?? 0) : nil
+        }
+    }
+
     /// Écoute un album jusqu'au bout : chaque morceau passe, dans l'ordre, puis la file revient au début et attend.
     private func listen(to titles: [String]) {
-        var heard: [String] = [], times: [Date] = [Date()]
-        until("l'album entier, puis le retour au début", 60) {
-            let t = self.playing
-            if heard.last != t {
-                if !heard.isEmpty { times.append(Date()) }
-                heard.append(t)
-            }
-            return heard.count > titles.count && !self.isPlaying
-        }
-        XCTAssertEqual(heard, titles + [titles[0]])
-        let each = zip(times.dropFirst(), times).map { $0.timeIntervalSince($1) }
+        until("l'album entier, puis le retour au début", 60) { self.history.count > titles.count && !self.isPlaying }
+        let h = history
+        XCTAssertEqual(h.map { $0.title }, titles + [titles[0]])
+        let each = zip(h.dropFirst(), h).map { $0.at - $1.at }
         print("MESURE|\(zip(titles, each).map { "\($0) \(String(format: "%.1f", $1)) s" }.joined(separator: ", "))")
         slow += each.filter { $0 > 5 }.count
     }
@@ -210,6 +211,89 @@ final class ParcoursTests: XCTestCase {
         see(album, 30)
         XCTAssertTrue(any("petit lecteur").waitForExistence(timeout: 10))
         XCTAssertFalse(isPlaying, "la musique ne démarre pas toute seule")
+    }
+
+    // MARK: Hors de chez soi
+
+    /// Ce que le faux hébergeur a vu, ou ce qu'on lui demande d'imiter.
+    private func host(_ what: String = "etat") throws -> [String: Any] {
+        var r = URLRequest(url: URL(string: "http://127.0.0.1:4950/essai/\(what)")!)
+        r.httpMethod = "POST"
+        let done = expectation(description: what)
+        var out: [String: Any]?
+        URLSession.shared.dataTask(with: r) { d, _, _ in
+            out = d.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+            done.fulfill()
+        }.resume()
+        wait(for: [done], timeout: 15)
+        return try XCTUnwrap(out, "l'hébergeur ne répond pas")
+    }
+
+    /// Le PC est éteint : la musique vient du web, se télécharge de là, et ce qui est téléchargé marche sans rien.
+    func testFarFromHome() throws {
+        app.launchArguments = ["--neuf"]
+        app.launch()
+        see(app.staticTexts["Retrouve la musique de ton PC"])
+        XCUIDevice.shared.system.open(URL(string: try XCTUnwrap(try invitation()["link"] as? String))!)
+        see(button("Album Marée haute, Nora Velin"), 30)
+
+        // Le PC met tout en ligne, et l'iPhone reçoit sa clé.
+        try pc("web_link", ["id": "0035a1b2c3d4e5f0000000001", "secret": "K003essaiEssaiEssaiEssaiEssaiEs"])
+        until("tout est en ligne", 60) { let w = (try? self.pc("web")) as? [String: Any]; return w?["done"] as? Int == 21 && w?["sending"] as? Bool == false }
+        tap("Connexion")
+        tap("Actualiser ma musique")
+        let online = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '21 titres en ligne'")).firstMatch
+        until("l'iPhone sait que tout est en ligne", 40) {
+            if online.exists { return true }
+            let again = self.button("Actualiser ma musique")
+            if again.exists && again.isHittable { again.tap() }
+            usleep(1_500_000)
+            return false
+        }
+
+        // Le PC s'éteint.
+        try pc("phone_close")
+        let gone = Date()
+        until("le web prend le relais", 40) { self.any("état").label.contains("Depuis le web") }
+        print("MESURE|le web prend le relais en \(String(format: "%.1f", Date().timeIntervalSince(gone))) s")
+        photo("14-hors-de-chez-soi")
+        let before = (try host()["log"] as? [String])?.count ?? 0
+        tap("Musique")
+        button("Album Deux lunes, Milo Sand").tap()
+        tap("Tout lire")
+        until("la lecture") { self.playing == "Éclipse" && self.isPlaying }
+        listen(to: ["Éclipse", "Orbite basse", "Apogée"])
+        let asked = Set((try host()["log"] as? [String] ?? []).dropFirst(before).filter { $0.hasPrefix("GET morceaux/") })
+        XCTAssertEqual(asked.count, 3, "chaque morceau vient du web : \(asked)")
+
+        // Ce que l'on change loin du PC se voit déjà, et attendra son retour.
+        any("petit lecteur").tap()
+        see(app.buttons["lire grand"])
+        tap("Ajouter aux favoris")
+        tap("Fermer le lecteur")
+
+        // Un album téléchargé depuis le web s'écoute ensuite sans PC ni web.
+        app.navigationBars.buttons.firstMatch.tap()
+        button("Album Jardin d'hiver, Ana Corail").tap()
+        tap("Télécharger")
+        see(button("Téléchargé"), 40)
+        tap("Téléchargés")
+        see(app.staticTexts["Espace utilisé"])
+        see(app.switches.firstMatch)
+        usleep(500_000)
+        photo("15-telecharges-du-web")
+        _ = try host("panne")
+        tap("Musique")
+        tap("Tout lire")
+        until("la lecture sans rien") { self.playing == "Serre chaude" && self.isPlaying }
+        listen(to: ["Serre chaude", "Bouture", "Lierre", "Rosée"])
+        _ = try host("normal")
+
+        // Le PC revient : l'iPhone le préfère, et lui dit ce qui a changé.
+        try pc("phone_open")
+        tap("Connexion")
+        see(button("Actualiser ma musique"), 40)
+        until("le favori arrive sur le PC", 30) { ((try? self.tracks()) ?? []).contains { $0["title"] as? String == "Éclipse" && $0["favorite"] is Int } }
     }
 
     /// Le QR code lu par l'appareil photo de l'iPhone ouvre l'appli, qui se relie toute seule.

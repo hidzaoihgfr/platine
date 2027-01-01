@@ -25,6 +25,8 @@ struct Track: Codable, Identifiable, Equatable {
     let kind: String
     /// En octets.
     let size: Int
+    /// Son nom dans la copie en ligne, s'il y est.
+    var web: String? = nil
 }
 
 struct Playlist: Codable, Identifiable, Equatable {
@@ -37,6 +39,10 @@ struct Playlist: Codable, Identifiable, Equatable {
 struct Library: Codable, Equatable {
     var tracks: [Track] = []
     var playlists: [Playlist] = []
+    /// Dit qu'il existe une copie en ligne, et quelle clé l'ouvre : celle qui porte la même marque.
+    var web: String? = nil
+    /// Pour la copie en ligne : quand le PC l'a faite, en millisecondes.
+    var at: Int? = nil
 }
 
 struct Album: Identifiable, Equatable {

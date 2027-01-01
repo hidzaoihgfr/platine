@@ -42,8 +42,8 @@ struct TrackRow: View {
         .buttonStyle(Press(scale: 0.985))
         .background { if now { Color.clear.glass(18) } }
         .padding(.horizontal, -8)
-        // Loin du PC, ce qui n'est pas sur l'iPhone ne se lit pas : autant le voir avant.
-        .opacity(here || link.state == .connected || link.state == .searching ? 1 : 0.42)
+        // Ni sur l'iPhone, ni sur le PC, ni en ligne : il ne se lira pas, autant le voir avant.
+        .opacity(here || link.reaches(track) ? 1 : 0.42)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(now ? [.isButton, .isSelected] : .isButton)
     }

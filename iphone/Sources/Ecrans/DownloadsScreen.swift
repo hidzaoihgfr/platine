@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Ce qui marche partout, même PC éteint.
+/// Ce qui marche partout, même sans réseau.
 struct DownloadsScreen: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var downloads: Downloads
@@ -22,14 +22,14 @@ struct DownloadsScreen: View {
         let coming = rows.filter { !$0.progress.isWhole }, here = rows.filter { $0.progress.isWhole }
         Page {
             Title("Téléchargés")
-            Text("Cette musique marche partout, même quand le PC est éteint.").font(.callout).foregroundStyle(Color.soft).padding(.top, 8)
+            Text("Cette musique marche partout, même sans réseau.").font(.callout).foregroundStyle(Color.soft).padding(.top, 8)
             if rows.isEmpty {
                 Empty(icon: "arrow.down.to.line", title: "Rien pour l’instant", text: "Ouvre un album, une playlist ou tes favoris, puis touche « Télécharger ».")
             }
             ForEach(coming) { r in
                 line(r) {
                     VStack(spacing: 12) {
-                        face(r, text: r.progress.total == 0 ? "Plus aucun titre" : link.state == .connected ? "Téléchargement, \(r.progress.done) sur \(count(r.progress.total, "titre"))" : "En attente du PC, \(r.progress.done) sur \(count(r.progress.total, "titre"))")
+                        face(r, text: r.progress.total == 0 ? "Plus aucun titre" : "\(doing), \(r.progress.done) sur \(count(r.progress.total, "titre"))")
                         GeometryReader { g in
                             Capsule().fill(.white.opacity(0.16))
                             Capsule().fill(Color(red: 0.93, green: 0.945, blue: 0.97)).frame(width: g.size.width * CGFloat(r.progress.done) / CGFloat(max(1, r.progress.total))).shadow(color: .white.opacity(0.5), radius: 7)
@@ -66,6 +66,27 @@ struct DownloadsScreen: View {
                 }
                 .font(.callout).padding(.horizontal, 4).padding(.top, 16)
             }
+            if link.pass != nil {
+                Toggle(isOn: $downloads.spends) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Télécharger aussi en 4G et 5G").font(.callout.weight(.medium))
+                        Text("Sinon, les téléchargements attendent le Wi-Fi.").font(.subheadline).foregroundStyle(Color.soft)
+                    }
+                }
+                .toggleStyle(Slide())
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .glass(24)
+                .padding(.top, 18)
+            }
+        }
+    }
+
+    private var doing: String {
+        switch downloads.waits {
+        case nil: return "Téléchargement"
+        case .pc: return "En attente du PC"
+        case .network: return "En attente du réseau"
+        case .wifi: return "En attente du Wi-Fi"
         }
     }
 

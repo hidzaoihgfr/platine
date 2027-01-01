@@ -135,6 +135,9 @@ final class Player: NSObject, ObservableObject {
     /// Un nouveau morceau commence : tout repart de zéro.
     private func begin(_ t: Track, at: Double = 0) {
         current = t
+        #if DEBUG
+        history += "\(t.title)|\(Date().timeIntervalSince1970);"
+        #endif
         heard = 0
         last = at
         counted = false
@@ -150,6 +153,11 @@ final class Player: NSObject, ObservableObject {
             }
         }
     }
+
+    #if DEBUG
+    /// Ce qui a joué depuis le dernier choix, et quand : sur un Mac débordé, le robot des essais ne verrait pas tout passer.
+    @Published private(set) var history = ""
+    #endif
 
     /// Joue le morceau en cours de la file.
     private func start(at: Double = 0) {
@@ -246,8 +254,9 @@ final class Player: NSObject, ObservableObject {
     }
 
     private func address(_ t: Track) async throws -> URL {
-        if link.state != .connected, await !link.find() { throw Trouble.away }
-        guard let url = link.address("/audio/\(t.id).\(t.kind)") else { throw Trouble.away }
+        if link.pass != nil { await link.settle() }
+        if let url = link.address(of: t) { return url }
+        guard await link.find(), let url = link.address(of: t) else { throw Trouble.away }
         return url
     }
 
@@ -304,14 +313,16 @@ final class Player: NSObject, ObservableObject {
     private func failed(_ t: Track) async {
         let mine = turn
         if !downloads.has(t.id) {
-            guard await link.find() else {
-                if mine == turn { lost() }
-                return
-            }
+            let found = await link.find()
             guard mine == turn else { return }
-            // Le PC est bien là : la coupure était passagère, ou son adresse a changé. Une deuxième chance, au même endroit.
+            guard link.address(of: t) != nil else { return lost() }
+            // La coupure était passagère, le PC a changé d'adresse, ou le web prend le relais. Une deuxième chance, au même endroit.
             if retried != queue.now?.key {
                 retried = queue.now?.key
+                // Le nom du morceau en ligne a peut-être changé. Et le web dit ici pourquoi il refuse.
+                let trouble = found ? nil : await store.sync()
+                guard mine == turn else { return }
+                if case let .said(why)? = trouble { return lost(why) }
                 return start(at: time.position)
             }
         }
@@ -336,14 +347,19 @@ final class Player: NSObject, ObservableObject {
         downloads.has(id) || store.index.byId[id].map { FileManager.default.fileExists(atPath: Incoming.place($0).path) } ?? false
     }
 
-    /// Le PC ne répond plus : on continue avec ce qui est sur l'iPhone, s'il y en a dans la file.
-    private func lost() {
-        if let to = queue.entries.indices.first(where: { $0 > queue.at && isHere(queue.entries[$0].id) }) {
-            notices.say("Ton PC ne répond plus : on continue avec ce qui est sur l’iPhone.", bad: true)
-            queue.at = to
+    /// Ni le PC ni le web ne donnent ce morceau : on continue avec le suivant qui s'écoute, s'il y en a un dans la file.
+    /// `why` : le web ne donne plus rien du tout, et l'a dit.
+    private func lost(_ why: String? = nil) {
+        let next = queue.entries.indices.first { i in
+            guard i > queue.at, let t = track(queue.entries[i]) else { return false }
+            return isHere(t.id) || (why == nil && link.address(of: t) != nil)
+        }
+        if let next {
+            notices.say(why ?? "\(link.excuse) : on passe à ce qui s’écoute.", bad: true)
+            queue.at = next
             start()
         } else {
-            notices.say(link.state == .stranger ? Trouble.stranger.localizedDescription : "Ton PC ne répond plus.", bad: true)
+            notices.say(why ?? "\(link.excuse).", bad: true)
             stop()
         }
     }
@@ -383,10 +399,18 @@ final class Player: NSObject, ObservableObject {
                 _ = again(t)
                 return
             }
-            // Le PC s'est endormi, ou a changé d'adresse.
-            if await link.find() {
-                if stuck() { start(at: time.position) }
-            } else if mine == turn { lost() }
+            // Le PC s'est endormi, a changé d'adresse, ou n'est plus là : le web prend alors le relais.
+            let before = link.source
+            let found = await link.find()
+            guard stuck() else { return }
+            if found || (link.source == .web && before != .web) { return start(at: time.position) }
+            // Loin de chez soi, un réseau lent a droit à plus de temps.
+            if link.source == .web {
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                guard stuck() else { return }
+                return lost("Le réseau est trop lent.")
+            }
+            lost()
         }
     }
 
@@ -441,6 +465,9 @@ final class Player: NSObject, ObservableObject {
     func play(_ ids: [Int], from source: Source, at: Int? = nil, shuffle: Bool? = nil) {
         guard !ids.isEmpty else { return }
         failures = 0
+        #if DEBUG
+        history = ""
+        #endif
         queue.fill(ids, start: at, source: source, shuffle: shuffle ?? (queue.order != nil))
         start()
     }

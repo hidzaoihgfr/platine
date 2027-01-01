@@ -91,7 +91,7 @@ final class Store: ObservableObject {
         synced = nil
         known = false
         index = Index()
-        for k in ["etiquette", "synchro"] { UserDefaults.standard.removeObject(forKey: k) }
+        for k in ["etiquette", "etiquette-web", "moment", "synchro"] { UserDefaults.standard.removeObject(forKey: k) }
         for f in ["bibliotheque.json", "changements.json"] { try? FileManager.default.removeItem(at: Disk.home.appendingPathComponent(f)) }
         overlay()
     }
@@ -122,29 +122,59 @@ final class Store: ObservableObject {
     func tracks(_ ids: [Int]) -> [Track] { ids.compactMap { index.byId[$0] } }
     func ids(of kept: Kept) -> [Int] { index.tracks(of: kept, playlists: playlists, favorites: liked.map { $0.id }) }
 
-    /// Envoie ce qui attend, puis demande au PC ce qui a changé.
-    func sync() async {
-        guard !syncing else { return }
+    /// Envoie ce qui attend, puis demande au PC ce qui a changé. Loin de lui, lit ce qu'il a laissé en ligne.
+    @discardableResult
+    func sync() async -> Trouble? {
+        guard !syncing else { return nil }
         syncing = true
         defer { syncing = false }
         do {
-            try await flush()
-            let before = edits
-            let r = try await link.ask("GET", "/bibliotheque", headers: tag.map { ["If-None-Match": $0] } ?? [:])
-            synced = Date()
-            UserDefaults.standard.set(synced, forKey: "synchro")
-            guard r.response.statusCode == 200 else { return }
+            if link.source == .web, link.state != .searching { try await readOnline() } else { try await readPc() }
+            return nil
+        } catch { return error as? Trouble }
+    }
+
+    private func readPc() async throws {
+        try await flush()
+        let before = edits
+        let r = try await link.ask("GET", "/bibliotheque", headers: tag.map { ["If-None-Match": $0] } ?? [:])
+        let moment = link.moment
+        said()
+        if r.response.statusCode == 200 {
             let data = r.data
             let l = try await Task.detached(priority: .userInitiated) { try JSONDecoder().decode(Library.self, from: data) }.value
             // Changée entre-temps d'ici : cette réponse ne dit déjà plus la vérité. La prochaine le fera.
             guard edits == before else { return }
-            base = l
-            tag = r.response.value(forHTTPHeaderField: "Etag")
-            UserDefaults.standard.set(tag, forKey: "etiquette")
-            known = true
-            try? data.write(to: Disk.home.appendingPathComponent("bibliotheque.json"), options: .atomic)
-            await rebuild()
-        } catch {}
+            await take(l, data, tag: r.response.value(forHTTPHeaderField: "Etag"))
+        }
+        UserDefaults.standard.set(moment, forKey: "moment")
+        await link.keepPass(base.web)
+    }
+
+    /// Ce que le PC a dit de vive voix depuis compte davantage : sa copie en ligne a parfois une minute de retard.
+    private func readOnline() async throws {
+        let d = UserDefaults.standard
+        guard let r = try await link.onlineLibrary(d.string(forKey: "etiquette-web")) else { return said() }
+        let l = try await Task.detached(priority: .userInitiated) { try JSONDecoder().decode(Library.self, from: r.data) }.value
+        said()
+        d.set(r.tag, forKey: "etiquette-web")
+        guard let at = l.at, at > d.integer(forKey: "moment") else { return }
+        d.set(at, forKey: "moment")
+        await take(l, r.data, tag: nil)
+    }
+
+    private func said() {
+        synced = Date()
+        UserDefaults.standard.set(synced, forKey: "synchro")
+    }
+
+    private func take(_ l: Library, _ data: Data, tag: String?) async {
+        base = l
+        self.tag = tag
+        UserDefaults.standard.set(tag, forKey: "etiquette")
+        known = true
+        try? data.write(to: Disk.home.appendingPathComponent("bibliotheque.json"), options: .atomic)
+        await rebuild()
     }
 
     /// Demande au PC de relire ses dossiers, et attend qu'il ait fini.

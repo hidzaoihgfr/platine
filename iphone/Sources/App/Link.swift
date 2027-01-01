@@ -22,7 +22,7 @@ enum Trouble: LocalizedError, Equatable {
     }
 }
 
-/// Le PC auquel cet iPhone est relié, et le chemin pour lui parler.
+/// Le PC auquel cet iPhone est relié, et le chemin pour lui parler. Loin de lui, la copie qu'il tient en ligne.
 @MainActor
 final class Link: ObservableObject {
     struct PC: Codable, Equatable {
@@ -32,19 +32,30 @@ final class Link: ObservableObject {
         var port: Int
     }
     enum State { case searching, connected, away, stranger }
+    enum Source { case pc, web, none }
 
     @Published private(set) var pc: PC?
     @Published private(set) var state = State.searching
+    /// De quoi lire la copie en ligne, si le PC en tient une.
+    @Published private(set) var pass: Pass?
+    /// Faux sans aucun réseau.
+    @Published private(set) var online = true
+    /// Vrai quand internet vient du forfait.
+    @Published private(set) var cellular = false
     /// La dernière fois que le PC a répondu.
     @Published private(set) var seen: Date?
     /// Appelé chaque fois que le PC est retrouvé.
     var onConnect: () -> Void = {}
+    /// Appelé quand on l'a cherché, et qu'il n'est pas là.
+    var onLeave: () -> Void = {}
 
     private var base: URL?
     private var key: Data?
     private let device: String
     /// De combien la montre du PC avance sur celle de l'iPhone.
     private var late: TimeInterval = 0
+    /// La même chose, pour celle de l'hébergeur.
+    private var webLate: TimeInterval = 0
     private var search: Task<Bool, Never>?
     private let monitor = NWPathMonitor()
 
@@ -59,16 +70,65 @@ final class Link: ObservableObject {
     init() {
         device = UserDefaults.standard.string(forKey: "appareil") ?? UUID().uuidString
         UserDefaults.standard.set(device, forKey: "appareil")
-        key = Secrets.read()
+        key = Secrets.read(.pc)
         pc = key == nil ? nil : Disk.read(PC.self, "pc.json")
+        pass = pc == nil ? nil : Secrets.read(.web).flatMap { try? JSONDecoder().decode(Pass.self, from: $0) }
         // En rentrant à la maison, le Wi-Fi revient : le PC aussi.
         var first = true
-        monitor.pathUpdateHandler = { [weak self] _ in
-            if first { first = false; return }
-            Task { @MainActor in await self?.find() }
+        monitor.pathUpdateHandler = { [weak self] path in
+            let news = !first
+            first = false
+            let (online, cellular) = (path.status == .satisfied, path.usesInterfaceType(.cellular))
+            Task { @MainActor in
+                guard let self else { return }
+                if self.online != online { self.online = online }
+                if self.cellular != cellular { self.cellular = cellular }
+                if news { await self.find() }
+            }
         }
         monitor.start(queue: .main)
     }
+
+    // MARK: D'où vient la musique
+
+    /// Le PC s'il est là, sa copie en ligne sinon.
+    var source: Source { state == .connected ? .pc : pass != nil && online && state != .stranger ? .web : .none }
+
+    /// Vrai si ce morceau peut s'écouter sans être sur l'iPhone.
+    func reaches(_ t: Track) -> Bool { source == .pc || state == .searching || (source == .web && t.web != nil) }
+
+    /// L'adresse d'un morceau. Sur le web, elle reste bonne `lasts` secondes ; sur le PC, une journée.
+    func address(of t: Track, lasts: Int = 26 * 3600) -> URL? {
+        switch source {
+        case .pc: return signed("GET", "/audio/\(t.id).\(t.kind)", Data())
+        case .web: return t.web.flatMap { web($0, lasts) }
+        case .none: return nil
+        }
+    }
+
+    /// L'adresse d'une pochette : « empreinte », ou « empreinte-p » pour la petite.
+    func address(cover name: String) -> URL? {
+        switch source {
+        case .pc: return signed("GET", "/pochette/\(name)", Data())
+        case .web: return web("pochettes/\(name).jpg", 3600)
+        case .none: return nil
+        }
+    }
+
+    /// Pourquoi un morceau ne vient ni du PC, ni du web.
+    var excuse: String {
+        if state == .stranger { return "Ton PC ne connaît plus cet iPhone" }
+        if pass == nil { return "Ton PC ne répond plus" }
+        return online ? "Ce morceau n’est pas en ligne, et ton PC ne répond pas" : "Pas de réseau"
+    }
+
+    /// Chez soi, le PC répond tout de suite : on lui laisse un instant avant de passer par internet.
+    func settle() async {
+        for _ in 0..<12 where state == .searching { try? await Task.sleep(nanoseconds: 100_000_000) }
+    }
+
+    /// L'heure du PC, en millisecondes.
+    var moment: Int { Int((Date().timeIntervalSince1970 + late) * 1000) }
 
     // MARK: Trouver le PC
 
@@ -127,16 +187,16 @@ final class Link: ObservableObject {
     }
 
     /// Cherche le PC là où il était, puis dans toute la maison. Une seule recherche à la fois.
-    /// `near` : un coup d'œil discret, seulement là où il était.
+    /// `near` : un coup d'œil discret, seulement là où il était. `wide` : partout, même ailleurs que chez soi.
     @discardableResult
-    func find(near: Bool = false, joined: Bool = false) async -> Bool {
+    func find(near: Bool = false, wide: Bool = false, joined: Bool = false) async -> Bool {
         if let search {
             let found = await search.value
             // Celle-ci avait commencé avant qu'on la demande : le PC est peut-être revenu depuis.
-            return found || near || joined ? found : await find(joined: true)
+            return found || near || joined ? found : await find(wide: wide, joined: true)
         }
         let job = Task { () -> Bool in
-            let found = await look(near: near)
+            let found = await look(near: near, wide: wide)
             search = nil
             return found
         }
@@ -144,12 +204,19 @@ final class Link: ObservableObject {
         return await job.value
     }
 
-    private func look(near: Bool) async -> Bool {
+    private func leave() {
+        let before = state
+        base = nil
+        state = .away
+        if before != .away { onLeave() }
+    }
+
+    private func look(near: Bool, wide: Bool) async -> Bool {
         guard let pc, key != nil, state != .stranger else { return false }
+        let mine = Link.addresses()
         // Sans Wi-Fi, il n'y a pas de maison où chercher.
-        guard !Link.addresses().isEmpty else {
-            base = nil
-            state = .away
+        guard !mine.isEmpty else {
+            leave()
             return false
         }
         if !near, state != .connected { state = .searching }
@@ -157,13 +224,12 @@ final class Link: ObservableObject {
         if !near {
             // Un autre programme lui a peut-être pris sa porte : il essaie alors les suivantes.
             if found == nil { found = await Link.first(pc.hosts, Array(4533...4542), id: pc.id, wait: 2) }
-            // Ou la box lui a donné une autre adresse.
-            if found == nil { found = await Link.everywhere(pc.port, id: pc.id) }
+            // Ou la box lui a donné une autre adresse. Chez quelqu'un d'autre, on ne frappe pas à toutes les portes.
+            if found == nil, wide || mine.contains(where: { m in pc.hosts.contains { sameHome($0, m) } }) { found = await Link.everywhere(pc.port, id: pc.id) }
         }
         guard self.pc?.id == pc.id else { return false }
         guard let found else {
-            base = nil
-            state = .away
+            leave()
             return false
         }
         arrive(found)
@@ -217,7 +283,8 @@ final class Link: ObservableObject {
         guard w.proof == Proof.sign(Data(code.utf8), "pc", device) else { throw Trouble.said("Ce n’est pas ton PC qui a répondu.") }
 
         let k = Proof.key(code, device)
-        guard Secrets.write(k) else { throw Trouble.said("L’iPhone n’a pas pu garder la clé. Redémarre-le, puis recommence.") }
+        forgetPass()
+        guard Secrets.write(k, .pc) else { throw Trouble.said("L’iPhone n’a pas pu garder la clé. Redémarre-le, puis recommence.") }
         key = k
         let hosts = [found.url.host ?? ""] + (i?.hosts ?? [])
         let p = PC(id: found.hello.platine, name: w.name, hosts: hosts.reduce(into: []) { if !$1.isEmpty && !$0.contains($1) { $0.append($1) } }, port: port)
@@ -229,7 +296,8 @@ final class Link: ObservableObject {
 
     /// Oublie le PC. Ce qui est téléchargé reste.
     func forget() {
-        Secrets.write(nil)
+        Secrets.write(nil, .pc)
+        forgetPass()
         try? FileManager.default.removeItem(at: Disk.home.appendingPathComponent("pc.json"))
         key = nil
         base = nil
@@ -248,6 +316,49 @@ final class Link: ObservableObject {
         }
     }
 
+    // MARK: La copie en ligne
+
+    private func web(_ name: String, _ lasts: Int) -> URL? { pass?.address(name, at: Date().addingTimeInterval(webLate), lasts: lasts, Proof.sums) }
+
+    private func forgetPass() {
+        Secrets.write(nil, .web)
+        pass = nil
+    }
+
+    /// Le PC dit s'il tient une copie en ligne, et sous quelle marque. Si cet iPhone n'a pas la bonne clé, il la demande.
+    func keepPass(_ tag: String?) async {
+        guard state == .connected, tag != pass?.tag else { return }
+        forgetPass()
+        guard tag != nil, let key, let r = try? await ask("GET", "/web"), let sealed = ((try? JSONSerialization.jsonObject(with: r.data)) as? [String: Any])?["sealed"] as? String,
+              let text = Proof.unhide(sealed, key), let p = try? JSONDecoder().decode(Pass.self, from: text) else { return }
+        Secrets.write(text, .web)
+        pass = p
+    }
+
+    /// La bibliothèque que le PC a laissée en ligne. Rien, si elle n'a pas changé depuis `tag`.
+    func onlineLibrary(_ tag: String?, again: Bool = true) async throws -> (data: Data, tag: String?)? {
+        guard source == .web, let url = web("bibliotheque", 600) else { throw Trouble.away }
+        var r = URLRequest(url: url)
+        if let tag { r.setValue(tag, forHTTPHeaderField: "If-None-Match") }
+        let data: Data, answer: URLResponse
+        do { (data, answer) = try await Link.session.data(for: r) } catch { throw Trouble.away }
+        guard let response = answer as? HTTPURLResponse else { throw Trouble.away }
+        switch response.statusCode {
+        case 200:
+            let text = try (data as NSData).decompressed(using: .zlib) as Data
+            return (text, response.value(forHTTPHeaderField: "Etag"))
+        case 304: return nil
+        default:
+            // Une montre fausse ferait refuser toutes les signatures : celle de l'hébergeur fait foi.
+            if again, let t = response.value(forHTTPHeaderField: "Date").flatMap(readDate), abs(t.timeIntervalSinceNow - webLate) > 120 {
+                webLate = t.timeIntervalSinceNow
+                return try await onlineLibrary(tag, again: false)
+            }
+            let full = String(decoding: data.prefix(4000), as: UTF8.self).contains("cap exceeded")
+            throw Trouble.said(full ? "La limite gratuite du jour est atteinte sur le web. Elle repart demain." : "Ta musique en ligne ne s’ouvre plus. Ouvre Platine près de ton PC pour la retrouver.")
+        }
+    }
+
     // MARK: Parler au PC
 
     private func signed(_ method: String, _ path: String, _ body: Data) -> URL? {
@@ -257,9 +368,6 @@ final class Link: ObservableObject {
         c.queryItems = [.init(name: "a", value: device), .init(name: "t", value: t), .init(name: "s", value: Proof.sign(key, method, path, t, Proof.digest(body)))]
         return c.url
     }
-
-    /// L'adresse d'un morceau ou d'une pochette. Elle reste bonne une journée.
-    func address(_ path: String) -> URL? { signed("GET", path, Data()) }
 
     private nonisolated static func reason(_ data: Data) -> String? {
         ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["error"] as? String
@@ -286,7 +394,7 @@ final class Link: ObservableObject {
             if Task.isCancelled { throw error }
             base = nil
             guard again, await find() else {
-                state = .away
+                leave()
                 throw Trouble.away
             }
             return try await ask(method, path, body: body, headers: headers, again: false)
@@ -303,6 +411,7 @@ final class Link: ObservableObject {
                 return try await ask(method, path, body: body, headers: headers, again: false)
             }
             state = .stranger
+            forgetPass()
             throw Trouble.stranger
         default:
             throw Trouble.said(Link.reason(data) ?? "Ton PC a répondu quelque chose d’inattendu.")
