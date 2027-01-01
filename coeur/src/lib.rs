@@ -77,6 +77,11 @@ impl Core {
         path.map(Into::into).map_err(|_| "Ce morceau n'est plus dans la bibliothèque.".into())
     }
 
+    /// Où une pochette est rangée sur le disque.
+    pub fn picture_file(&self, name: &str) -> Option<PathBuf> {
+        self.pictures.place(name, true)
+    }
+
     /// Un morceau ou une pochette, pour l'écran.
     pub fn media(&self, path: &str, range: Option<&str>) -> Reply {
         media::reply(self, path, range)

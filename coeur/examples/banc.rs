@@ -66,6 +66,11 @@ fn answer(mut r: Request, core: &Arc<Core>, screen: &str, pick: Option<&str>, po
         Some("woff2") => "font/woff2",
         _ => "application/octet-stream",
     };
+    if url == "/favicon.ico" {
+        // Les navigateurs la demandent d'eux-mêmes ; l'application, elle, a sa propre icône.
+        let _ = r.respond(Response::empty(204));
+        return;
+    }
     let _ = match fs::read(&file) {
         Ok(b) => r.respond(Response::from_data(b).with_header(head("Content-Type", kind)).with_header(head("Content-Security-Policy", policy))),
         Err(_) => r.respond(Response::empty(404)),

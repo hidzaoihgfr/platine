@@ -73,10 +73,12 @@ impl Pictures {
     /// Le fichier demandé par l'écran : « empreinte » ou « empreinte-p ». Rien d'autre ne passe.
     pub fn find(&self, asked: &str) -> Option<Vec<u8>> {
         let (name, big) = asked.strip_suffix("-p").map_or((asked, true), |n| (n, false));
-        if name.len() != 24 || !name.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return None;
-        }
-        fs::read(self.file(name, big)).ok()
+        fs::read(self.place(name, big)?).ok()
+    }
+
+    /// Où une image est rangée, si ce nom peut en être un.
+    pub fn place(&self, name: &str, big: bool) -> Option<PathBuf> {
+        (name.len() == 24 && name.bytes().all(|b| b.is_ascii_hexdigit())).then(|| self.file(name, big))
     }
 
     /// Oublie les images dont plus aucun morceau ne se sert.

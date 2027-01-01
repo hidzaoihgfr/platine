@@ -110,16 +110,48 @@ await test("avancer dans un long morceau", async () => {
   await page.mouse.click(bar.x + bar.width / 2, bar.y + bar.height / 2);
   await until("le milieu", async () => { const t = await time(); return (t >= 44 && t <= 48) || t; });
 });
+/** Parle au panneau de musique de Windows, comme Pulse, GlassDesk ou une touche du clavier. */
+const panel = (act) => ps(`
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  $wait = ([System.WindowsRuntimeSystemExtensions].GetMethods() | ? { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' })[0]
+  function Await($op, $type) { $t = $wait.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(5000) | Out-Null; $t.Result }
+  [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime] | Out-Null
+  $m = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+  ${act === "voir"
+    ? `foreach ($s in $m.GetSessions()) { $p = Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]); $t = $s.GetTimelineProperties(); "$($s.SourceAppUserModelId) | $($p.Title) | $($p.Artist) | $($p.AlbumTitle) | $($s.GetPlaybackInfo().PlaybackStatus) | pochette $($p.Thumbnail -ne $null) | $([int]$t.EndTime.TotalSeconds) s" }`
+    : `$s = $m.GetSessions() | ? { $_.SourceAppUserModelId -eq 'app.musique.bureau' }; Await ($s.${act}()) ([bool])`}`);
+
 await test("ce que Windows voit de la musique", async () => {
-  const seen = ps(`
-    Add-Type -AssemblyName System.Runtime.WindowsRuntime
-    $wait = ([System.WindowsRuntimeSystemExtensions].GetMethods() | ? { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' })[0]
-    function Await($op, $type) { $t = $wait.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(5000) | Out-Null; $t.Result }
-    [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime] | Out-Null
-    $m = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
-    foreach ($s in $m.GetSessions()) { $p = Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]); "$($s.SourceAppUserModelId) | $($p.Title) | $($p.Artist) | $($s.GetPlaybackInfo().PlaybackStatus)" }`);
-  if (!seen.includes("Spirale")) throw new Error(seen || "aucune session");
-  return seen;
+  await page.click('nav >> role=button[name="Bibliothèque"]');
+  await page.click('.card .hit[aria-label^="Album Marée haute"]');
+  await page.click('role=button[name="Répéter la file"]');
+  await page.click('role=button[name="Répéter ce morceau"]');
+  await page.click('role=button[name="Tout lire"]');
+  await until("la lecture", playing);
+  await wait(1200);
+  const seen = panel("voir").split(/\r?\n/);
+  if (seen.length !== 1 || !seen[0].startsWith("app.musique.bureau | Premier rivage | Nora Velin | Marée haute | Playing | pochette True | 2 s")) throw new Error(JSON.stringify(seen));
+  return seen[0];
+});
+await test("le nom et l'icône que Windows lui donne", async () => {
+  const name = ps("(Get-StartApps | ? { $_.AppID -eq 'app.musique.bureau' }).Name");
+  if (name !== "Platine") throw new Error(JSON.stringify(name));
+  return name;
+});
+await test("les touches de musique du clavier", async () => {
+  panel("TryPauseAsync");
+  await until("la pause", async () => !(await playing()));
+  panel("TryPlayAsync");
+  await until("la reprise", playing);
+  panel("TrySkipNextAsync");
+  await until("le suivant", async () => (await title()) === "Sel et lumière" || (await title()));
+  await page.click('role=button[name="Ne plus répéter"]');
+  await page.click('nav >> role=button[name="Bibliothèque"]');
+  await page.click('.card .hit[aria-label^="Album Cercle lent"]');
+  await page.click('role=button[name="Tout lire"]');
+  const bar = await page.locator(".progress .sl").boundingBox();
+  await page.mouse.click(bar.x + bar.width / 2, bar.y + bar.height / 2);
+  await until("Spirale, au milieu", async () => ((await title()) === "Spirale" && (await time()) >= 44) || (await time()));
 });
 await test("montrer le fichier", async () => {
   const t = (await core("library")).tracks.find((t) => t.title === "Spirale");

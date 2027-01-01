@@ -423,10 +423,10 @@ await test("un disque débranché arrête la musique au bout de trois", async ()
 
 await test("retirer un dossier, puis le remettre", async () => {
   await nav("Réglages");
-  await page.click(`role=button[name="Retirer ${music}"]`);
+  await page.getByRole("button", { name: "Retirer " + music }).click();
   await page.keyboard.press("Escape");
   same(await page.locator(".folders li").count(), 1, "Échap annule :");
-  await page.click(`role=button[name="Retirer ${music}"]`);
+  await page.getByRole("button", { name: "Retirer " + music }).click();
   await page.click('[role=dialog] >> role=button[name="Retirer"]');
   await until("plus de dossier", async () => (await page.locator(".folders li").count()) === 0);
   await nav("Bibliothèque");

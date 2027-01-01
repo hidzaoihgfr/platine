@@ -1,5 +1,6 @@
+import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
-import { call, pictureUrl, soundUrl, write } from "./ipc";
+import { call, isTauri, pictureUrl, soundUrl, write } from "./ipc";
 import { artistName, type Index } from "./library";
 import * as Q from "./queue";
 import { onLibrary, toast, useApp } from "./store";
@@ -77,7 +78,7 @@ function start(at = 0) {
   set({ duration: t.duration });
   if (at) deck().currentTime = at;
   play();
-  describe(t);
+  tell();
 }
 
 function play() {
@@ -94,6 +95,7 @@ function stop() {
   silence(1);
   set({ playing: false });
   savePlace();
+  tell();
 }
 
 /** Ce qui vient après. À la fin de la file, elle se remet au début et attend. */
@@ -104,7 +106,6 @@ function advance(auto: boolean) {
     set({ queue: { ...queue, at: queue.entries.length ? 0 : -1 } });
     resumeAt = 0;
     stop();
-    describe(now());
     return;
   }
   set({ queue: { ...queue, at: to } });
@@ -129,17 +130,21 @@ async function failed() {
 
 for (const [i, a] of decks.entries()) {
   const mine = (f: () => void) => () => void (i === active && loaded[i] !== null && f());
-  a.addEventListener("play", mine(() => set({ playing: true })));
+  a.addEventListener("play", mine(() => {
+    set({ playing: true });
+    tell();
+  }));
   a.addEventListener("pause", mine(() => {
     if (a.ended) return;
     set({ playing: false });
     savePlace();
+    tell();
   }));
   a.addEventListener("loadedmetadata", mine(() => {
     if (Number.isFinite(a.duration)) set({ duration: a.duration });
-    tellPosition();
+    tell();
   }));
-  a.addEventListener("seeked", mine(tellPosition));
+  a.addEventListener("seeked", mine(tell));
   a.addEventListener("ended", mine(() => {
     countPlay(true);
     if (get().queue.repeat === "one") {
@@ -263,32 +268,66 @@ export const clearQueue = () =>
 
 /* ---------- Touches du clavier et panneau de Windows ---------- */
 
-const session = typeof navigator !== "undefined" && "mediaSession" in navigator ? navigator.mediaSession : null;
-let art: string | null = null;
+// Sous Windows, la fenêtre s'en charge : le panneau porte ainsi le nom de Platine. Ailleurs, le navigateur suffit.
+const native = isTauri && navigator.userAgent.includes("Windows");
+const session = !native && "mediaSession" in navigator ? navigator.mediaSession : null;
 
-async function describe(t: Track | null) {
-  if (!session) return;
-  const tell = (artwork: MediaImage[]) => (session.metadata = t && new MediaMetadata({ title: t.title, artist: artistName(t.artist), album: t.album ?? "", artwork }));
-  tell([]);
-  if (!t?.picture) return;
-  try {
-    // Windows ne sait pas ouvrir nos adresses : l'image lui est donnée toute prête.
-    const url = URL.createObjectURL(await (await fetch(pictureUrl(t.picture))).blob());
-    if (now()?.id !== t.id) return URL.revokeObjectURL(url);
-    tell([{ src: url, sizes: "800x800", type: "image/jpeg" }]);
-    if (art) URL.revokeObjectURL(art);
-    art = url;
-  } catch {
-    /* sans image, le titre suffit */
-  }
+let telling: ReturnType<typeof setTimeout> | undefined;
+/** Dit au système ce qui joue. Plusieurs changements d'affilée n'en font qu'un. */
+function tell() {
+  telling ??= setTimeout(() => {
+    telling = undefined;
+    const t = now();
+    const { playing, duration } = get();
+    const time = { position: position(), duration };
+    if (native) write("now_playing", { now: t && { title: t.title, artist: artistName(t.artist), album: t.album ?? "", picture: t.picture, playing, ...time } }).catch(() => {});
+    else if (session) tellBrowser(session, t, playing, time);
+  }, 50);
 }
 
-function tellPosition() {
-  const { duration } = get();
+let told: number | null = null;
+let art: string | null = null;
+function tellBrowser(to: MediaSession, t: Track | null, playing: boolean, time: { position: number; duration: number }) {
+  to.playbackState = playing ? "playing" : "paused";
   try {
-    session?.setPositionState({ duration, position: Math.min(position(), duration), playbackRate: 1 });
+    to.setPositionState({ duration: time.duration, position: Math.min(time.position, time.duration), playbackRate: 1 });
   } catch {
     /* durée encore inconnue */
+  }
+  if (told === (t?.id ?? null)) return;
+  told = t?.id ?? null;
+  const show = (artwork: MediaImage[]) => (to.metadata = t && new MediaMetadata({ title: t.title, artist: artistName(t.artist), album: t.album ?? "", artwork }));
+  show([]);
+  if (!t?.picture) return;
+  // Le système ne sait pas ouvrir nos adresses : l'image lui est donnée toute prête.
+  fetch(pictureUrl(t.picture))
+    .then((r) => r.blob())
+    .then((b) => {
+      if (told !== t.id) return;
+      if (art) URL.revokeObjectURL(art);
+      show([{ src: (art = URL.createObjectURL(b)), sizes: "800x800", type: "image/jpeg" }]);
+    })
+    .catch(() => {});
+}
+
+/** Une touche de musique du clavier, un casque, ou le panneau de Windows. */
+function obey(what: string, at?: number) {
+  const { playing } = get();
+  if (what === "play" && !playing) toggle();
+  else if (what === "pause" && playing) pause();
+  else if (what === "next") next();
+  else if (what === "previous") previous();
+  else if (what === "seek" && at !== undefined) seek(at);
+}
+function listenToKeys() {
+  if (native) return void listen<{ what: string; at?: number }>("media", ({ payload: p }) => obey(p.what, p.at));
+  const names: [MediaSessionAction, string][] = [["play", "play"], ["pause", "pause"], ["stop", "pause"], ["nexttrack", "next"], ["previoustrack", "previous"], ["seekto", "seek"]];
+  for (const [action, what] of names) {
+    try {
+      session?.setActionHandler(action, (d) => obey(what, d.seekTime ?? undefined));
+    } catch {
+      /* touche inconnue de ce navigateur */
+    }
   }
 }
 
@@ -318,28 +357,16 @@ export async function restore() {
   restored = true;
 
   usePlayer.subscribe((s, old) => {
-    if (session && s.playing !== old.playing) session.playbackState = s.playing ? "playing" : "paused";
     if (s.queue === old.queue) return;
     clearTimeout(queueTimer);
     queueTimer = setTimeout(() => write("set_note", { key: "queue", value: Q.save(get().queue) }).catch(() => {}), 400);
   });
   onLibrary((i) => set(({ queue }) => ({ queue: Q.keep(queue, (id) => i.byId.has(id)) })));
-  setInterval(() => get().playing && savePlace(), 5000);
+  setInterval(() => {
+    if (!get().playing) return;
+    savePlace();
+    tell();
+  }, 5000);
   document.addEventListener("visibilitychange", () => document.hidden && keepPlace());
-
-  const on = (action: MediaSessionAction, f: MediaSessionActionHandler) => {
-    try {
-      session?.setActionHandler(action, f);
-    } catch {
-      /* touche inconnue de ce navigateur */
-    }
-  };
-  on("play", () => !get().playing && toggle());
-  on("pause", pause);
-  on("stop", pause);
-  on("nexttrack", next);
-  on("previoustrack", previous);
-  on("seekto", (d) => d.seekTime != null && seek(d.seekTime));
-  on("seekforward", (d) => seek(position() + (d.seekOffset ?? 10)));
-  on("seekbackward", (d) => seek(position() - (d.seekOffset ?? 10)));
+  listenToKeys();
 }

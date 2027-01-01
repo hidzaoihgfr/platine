@@ -24,7 +24,8 @@
         "decorations": false,
         "resizable": true,
         "visible": false,
-        "backgroundColor": "#0a0b0d"
+        "backgroundColor": "#0a0b0d",
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HardwareMediaKeyHandling --autoplay-policy=no-user-gesture-required"
       }
     ],
     "security": {
