@@ -1,0 +1,444 @@
+// Pilote l'écran comme quelqu'un devant son PC, avec le vrai cœur et de vrais morceaux.
+// Usage : node essais/ecran.mjs [mot pour ne garder que certains essais]
+// Il faut avant : npm run build, et cargo build -p coeur --examples
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const require = createRequire(import.meta.url);
+const { chromium } = (() => {
+  try {
+    return require("playwright-core");
+  } catch {
+    return require("playwright");
+  }
+})();
+
+const only = process.argv[2];
+const exe = (n) => join("target", "debug", "examples", process.platform === "win32" ? n + ".exe" : n);
+const home = mkdtempSync(join(tmpdir(), "platine-"));
+const music = join(home, "Musique");
+const PORT = 4600 + Math.floor(Math.random() * 300);
+const results = join("essais", "resultats");
+mkdirSync(results, { recursive: true });
+if (spawnSync(exe("musique"), [music], { stdio: "inherit" }).status) process.exit(2);
+
+let bench;
+async function startBench() {
+  bench = spawn(exe("banc"), [String(PORT), join(home, "donnees"), process.env.ECRAN ?? "dist", music], { stdio: ["ignore", "pipe", "inherit"] });
+  await new Promise((r) => bench.stdout.once("data", r));
+}
+await startBench();
+
+const browser = await chromium.launch({ channel: process.env.NAVIGATEUR || undefined, args: ["--autoplay-policy=document-user-activation-required"] });
+const context = await browser.newContext({ viewport: { width: 1360, height: 880 }, locale: "fr-FR" });
+const page = await context.newPage();
+page.setDefaultTimeout(6000);
+const noise = [];
+page.on("console", (m) => m.type() === "error" && noise.push(m.text()));
+page.on("pageerror", (e) => noise.push("erreur : " + e.message));
+
+const wait = (ms) => page.waitForTimeout(ms);
+async function until(what, job, ms = 6000) {
+  const end = Date.now() + ms;
+  let last;
+  for (;;) {
+    last = await job();
+    if (last === true) return;
+    if (Date.now() > end) throw new Error(`${what} : ${JSON.stringify(last)}`);
+    await wait(40);
+  }
+}
+const same = (got, want, what = "") => {
+  if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${what} obtenu ${JSON.stringify(got)}, attendu ${JSON.stringify(want)}`);
+};
+const seconds = (t) => t.split(":").reduce((s, x) => s * 60 + Number(x), 0);
+const title = () => page.locator(".player .title").textContent();
+const playing = async () => (await page.locator(".buttons .playbtn").getAttribute("aria-label")) === "Pause";
+const time = async () => seconds(await page.locator(".progress .num").first().textContent());
+const queue = () => page.locator(".queue .track .title").allTextContents();
+const listed = () => page.locator(".page .track .title").allTextContents();
+const nav = (n) => page.click(`nav >> role=button[name="${n}"]`);
+const menu = (n) => page.click(`[role=menu] >> text="${n}"`);
+const toast = (t) => page.waitForSelector(`.toast >> text=${t}`);
+const row = (t, where = ".page") => page.locator(`${where} .track`, { hasText: t }).first();
+const open = async (album) => {
+  await nav("Bibliothèque");
+  await page.click('role=tab[name="Albums"]');
+  await page.click(`.card .hit[aria-label^="Album ${album}"]`);
+  await page.waitForSelector(`h1 >> text="${album}"`);
+};
+/** Attrape une ligne par sa poignée et la pose à la place d'une autre. */
+async function drag(from, to, where) {
+  await from.hover();
+  const a = await from.locator(".grip").boundingBox();
+  const b = await to.boundingBox();
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + 10, (a.y + b.y) / 2, { steps: 4 });
+  await page.mouse.move(a.x + 10, b.y + b.height / 2, { steps: 6 });
+  await wait(120);
+  await page.mouse.up();
+  await page.waitForSelector(`${where} .tracks:not(.dragging)`);
+}
+
+let failed = 0;
+async function test(name, job) {
+  if (only && !name.includes(only) && name !== "premier lancement") return;
+  const t = Date.now();
+  noise.length = 0;
+  try {
+    await job();
+    if (noise.length) throw new Error("dans la console : " + noise.join(" | ").slice(0, 400));
+    console.log(`ok     ${name} (${Date.now() - t} ms)`);
+  } catch (e) {
+    failed++;
+    console.log(`ÉCHEC  ${name} : ${e.message.split("\n").slice(0, 3).join(" ")}`);
+    await page.screenshot({ path: join(results, name.replace(/\W+/g, "-") + ".png") }).catch(() => {});
+  }
+}
+
+await page.goto(`http://127.0.0.1:${PORT}/`);
+
+await test("premier lancement", async () => {
+  await page.waitForSelector("text=Où est ta musique ?");
+  same(await page.evaluate(() => { const p = document.querySelector(".page"); return p.scrollHeight - p.clientHeight; }), 0, "l'accueil tient sans défiler :");
+  await page.click("text=Choisir un dossier");
+  await page.waitForSelector(".card");
+  await until("tous les albums", async () => (await page.locator(".card").count()) === 6 || (await page.locator(".card").count()));
+  await page.waitForSelector("text=6 albums");
+  await page.waitForSelector("text=Dernier album ajouté");
+});
+
+await test("un album s'enchaîne tout seul, puis s'arrête au début", async () => {
+  await page.locator(".card", { hasText: "Marée haute" }).hover();
+  await page.click('role=button[name="Lire Marée haute"]');
+  const seen = [];
+  const start = Date.now();
+  await until("les trois morceaux puis l'arrêt", async () => {
+    const t = await title();
+    if (seen.at(-1) !== t) seen.push(t);
+    return seen.length >= 4 && !(await playing()) ? true : seen;
+  }, 12000);
+  same(seen, ["Premier rivage", "Sel et lumière", "Les bouées", "Premier rivage"]);
+  // Six secondes de musique : pas de blanc notable entre les morceaux.
+  const took = Date.now() - start;
+  if (took > 8200 || took < 5500) throw new Error(`enchaînement en ${took} ms`);
+  await until("le retour à zéro", async () => (await time()) === 0);
+});
+
+await test("avancer, reculer, pause", async () => {
+  await open("Cercle lent");
+  await row("Spirale").locator(".hit").click();
+  await until("la lecture", async () => (await playing()) && (await time()) >= 1);
+  const bar = await page.locator(".progress .sl").boundingBox();
+  await page.mouse.click(bar.x + bar.width / 2, bar.y + bar.height / 2);
+  await until("le milieu", async () => { const t = await time(); return (t >= 44 && t <= 47) || t; });
+  await page.keyboard.press("Space");
+  await until("la pause", async () => !(await playing()));
+  const at = await time();
+  await wait(700);
+  same(await time(), at, "l'heure continue pendant la pause :");
+  await page.keyboard.press("Space");
+  await until("la reprise", playing);
+  await page.keyboard.press("Shift+ArrowRight");
+  await until("dix secondes plus loin", async () => { const t = await time(); return (t >= at + 9 && t <= at + 13) || t; });
+  await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press("Shift+ArrowLeft");
+  await until("vingt secondes plus tôt", async () => { const t = await time(); return (t >= at - 11 && t <= at - 6) || t; });
+  // Le fichier arrive par bouts d'un méga-octet : chaque endroit doit se lire, dans n'importe quel ordre.
+  for (const part of [0.9, 0.15, 0.7]) {
+    await page.mouse.click(bar.x + bar.width * part, bar.y + bar.height / 2);
+    await until("la musique à " + part, async () => { const t = await time(); return (t >= 90 * part && t <= 90 * part + 4 && (await playing())) || t; });
+    const from = await time();
+    await until("elle avance", async () => (await time()) > from);
+  }
+  // Glisser tout au bout : le morceau se termine, sans planter.
+  await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bar.x + bar.width + 60, bar.y, { steps: 8 });
+  await page.mouse.up();
+  await until("la fin", async () => !(await playing()) || (await time()));
+  same(await title(), "Spirale");
+});
+
+await test("suivant, précédent, cliquer encore met en pause", async () => {
+  await open("Porte du sud");
+  same(await listed(), ["Midi aux arcades", "Ocre", "La place vide", "Brique après brique"]);
+  await row("Ocre").locator(".hit").click();
+  await until("Ocre", async () => (await title()) === "Ocre" && (await playing()));
+  await page.keyboard.press("Control+ArrowRight");
+  await until("La place vide", async () => (await title()) === "La place vide" && (await playing()));
+  await page.keyboard.press("Control+ArrowLeft");
+  await until("Ocre", async () => (await title()) === "Ocre");
+  await row("Ocre").locator(".hit").click();
+  await until("la pause", async () => !(await playing()));
+  await page.click('role=button[name="Continuer"]');
+  await until("la reprise", playing);
+  await page.click('.hero >> role=button[name="Pause"]');
+  await until("la pause", async () => !(await playing()));
+});
+
+await test("la file : ajouter, retirer, déplacer, vider", async () => {
+  await open("Cercle lent");
+  await row("Spirale").locator(".hit").click();
+  await open("Porte du sud");
+  for (const t of ["Ocre", "La place vide", "Midi aux arcades"]) {
+    await row(t).click({ button: "right" });
+    await menu("Ajouter à la file d’attente");
+  }
+  await row("Brique").click({ button: "right" });
+  await menu("Lire ensuite");
+  await until("la file", async () => JSON.stringify(await queue()) === JSON.stringify(["Brique après brique", "Ocre", "La place vide", "Midi aux arcades"]) || (await queue()));
+  await drag(row("Midi", ".queue"), row("Ocre", ".queue"), ".queue");
+  same(await queue(), ["Brique après brique", "Midi aux arcades", "Ocre", "La place vide"], "déplacé :");
+  await row("Ocre", ".queue").hover();
+  await row("Ocre", ".queue").locator('role=button[name="Retirer de la file"]').click();
+  same(await queue(), ["Brique après brique", "Midi aux arcades", "La place vide"], "retiré :");
+  // Échap pendant un déplacement : rien ne bouge.
+  await row("Brique", ".queue").hover();
+  const g = await row("Brique", ".queue").locator(".grip").boundingBox();
+  await page.mouse.move(g.x + 8, g.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(g.x + 8, g.y + 140, { steps: 5 });
+  await wait(80);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  same(await queue(), ["Brique après brique", "Midi aux arcades", "La place vide"], "annulé :");
+  await row("Midi", ".queue").locator(".hit").click();
+  await until("Midi aux arcades", async () => (await title()) === "Midi aux arcades");
+  same(await queue(), ["La place vide"]);
+  await page.click(".queue >> text=Vider");
+  await page.waitForSelector("text=C’est le dernier morceau.");
+  await page.keyboard.press("Space");
+});
+
+await test("mélanger et répéter", async () => {
+  await open("Jardin d'hiver");
+  await page.click('role=button[name="Aléatoire"]');
+  await until("la lecture", playing);
+  same([await title(), ...(await queue())].sort(), ["Bouture", "Lierre", "Rosée", "Serre chaude"]);
+  await page.click('role=button[name="Arrêter le mélange"]');
+  const all = ["Serre chaude", "Bouture", "Lierre", "Rosée"];
+  same(await queue(), all.slice(all.indexOf(await title()) + 1), "l'ordre revient :");
+  await page.click('role=button[name="Répéter la file"]');
+  await page.click('role=button[name="Répéter ce morceau"]');
+  const now = await title();
+  await wait(3200);
+  same([await title(), await playing()], [now, true], "le morceau se répète :");
+  await page.click('role=button[name="Ne plus répéter"]');
+  await page.click('.player >> role=button[name="Pause"]');
+});
+
+await test("favoris", async () => {
+  await open("Jardin d'hiver");
+  for (const t of ["Bouture", "Rosée"]) {
+    await row(t).hover();
+    await row(t).locator('role=button[name="Ajouter aux favoris"]').click();
+  }
+  await nav("Favoris");
+  same(await listed(), ["Rosée", "Bouture"]);
+  await page.reload();
+  await nav("Favoris");
+  await until("toujours là", async () => JSON.stringify(await listed()) === '["Rosée","Bouture"]' || (await listed()));
+  await row("Rosée").hover();
+  await row("Rosée").locator('role=button[name="Retirer des favoris"]').click();
+  same(await listed(), ["Bouture"]);
+});
+
+await test("playlists", async () => {
+  await nav("Playlists");
+  await page.click("text=Créer une playlist");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("text=Donne un nom à ta playlist.");
+  await page.keyboard.type("Route de nuit");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector('h1 >> text="Route de nuit"');
+  await nav("Bibliothèque");
+  await page.click('.card:has-text("Porte du sud")', { button: "right" });
+  await menu("Ajouter à une playlist…");
+  await menu("Route de nuit");
+  await toast("Ajouté à « Route de nuit »");
+  await open("Deux lunes");
+  await row("Apogée").hover();
+  await row("Apogée").locator('role=button[name="Plus d’actions pour Apogée"]').click();
+  await menu("Ajouter à une playlist…");
+  await menu("Route de nuit");
+  await nav("Playlist Route de nuit");
+  await until("cinq morceaux", async () => (await listed()).length === 5 || (await listed()));
+  await drag(row("Apogée"), row("Midi"), ".page");
+  const order = ["Apogée", "Midi aux arcades", "Ocre", "La place vide", "Brique après brique"];
+  same(await listed(), order, "déplacé :");
+  await row("Ocre").click({ button: "right" });
+  await menu("Retirer de la playlist");
+  same((await listed()).length, 4);
+  await page.click(".toast >> text=Annuler");
+  same(await listed(), order, "annulé :");
+  await row("Ocre").locator(".hit").focus();
+  await page.keyboard.press("Alt+ArrowUp");
+  same((await listed())[1], "Ocre", "au clavier :");
+  // Une rafale de changements : ce qui est enregistré est bien le dernier, pas un de ceux d'avant.
+  await page.evaluate(async () => {
+    for (const way of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "ArrowDown", "ArrowUp", "ArrowUp", "ArrowUp"]) {
+      const hit = [...document.querySelectorAll(".page .track")].find((t) => t.textContent.includes("Ocre")).querySelector(".hit");
+      hit.dispatchEvent(new KeyboardEvent("keydown", { key: way, altKey: true, bubbles: true, cancelable: true }));
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+  });
+  const shown = await listed();
+  await wait(300);
+  const kept = await page.evaluate(() => fetch("/commande/library", { method: "POST", body: "{}" }).then((r) => r.json()).then(({ ok }) => ok.playlists[0].tracks.map((id) => ok.tracks.find((t) => t.id === id).title)));
+  same(kept, shown, "après une rafale :");
+  await page.click('role=button[name="Renommer"]');
+  await page.keyboard.type("Autoroute");
+  await page.click('[role=dialog] >> text="Renommer"');
+  await page.waitForSelector('h1 >> text="Autoroute"');
+  await page.reload();
+  await nav("Playlist Autoroute");
+  await until("toujours dans l'ordre", async () => (await listed())[1] === "Ocre" || (await listed()));
+  await page.click('.hero >> role=button[name="Plus d’actions"]');
+  await menu("Supprimer…");
+  await page.click('[role=dialog] >> role=button[name="Supprimer"]');
+  await until("disparue de la barre", async () => (await page.locator('nav >> role=button[name="Playlist Autoroute"]').count()) === 0);
+  await nav("Playlists");
+  await page.waitForSelector("text=Aucune playlist");
+});
+
+await test("recherche", async () => {
+  await page.keyboard.press("Control+f");
+  await page.keyboard.type("ete");
+  await page.waitForSelector("text=Été double");
+  await until("les bons titres", async () => (await listed()).length === 4 || [await page.inputValue("input[type=search]"), await listed()]);
+  await page.click('.card .hit[aria-label^="Album Été double"]');
+  await page.waitForSelector('h1 >> text="Été double"');
+  await page.keyboard.press("Alt+ArrowLeft");
+  same(await page.inputValue("input[type=search]"), "ete", "la recherche attend le retour :");
+  await page.fill("input[type=search]", "zzzz");
+  await page.waitForSelector("text=Rien pour « zzzz »");
+  await page.press("input[type=search]", "Escape");
+  await page.waitForSelector(".hero");
+  // Écrire une espace dans la recherche n'arrête pas la musique.
+  const was = await playing();
+  await page.fill("input[type=search]", "");
+  await page.type("input[type=search]", "la place");
+  same(await playing(), was);
+  await until("La place vide", async () => (await listed())[0] === "La place vide");
+  await page.press("input[type=search]", "Escape");
+});
+
+await test("artistes et invités", async () => {
+  await page.click('role=tab[name="Artistes"]');
+  await page.click('.card .hit[aria-label="Artiste Milo Sand"]');
+  await page.waitForSelector('h1 >> text="Milo Sand"');
+  same((await listed()).sort(), ["Apogée", "Orbite basse", "Quai désert", "Éclipse"]);
+  await page.click('.card .hit[aria-label^="Album Deux lunes"]');
+  await page.waitForSelector('h1 >> text="Deux lunes"');
+  await page.click('.back >> text="Milo Sand"');
+  await page.waitForSelector('h1 >> text="Milo Sand"');
+  await page.click('.back >> text="Bibliothèque"');
+});
+
+await test("se retrouve après une fermeture", async () => {
+  await open("Cercle lent");
+  await row("Spirale").locator(".hit").click();
+  const bar = await page.locator(".progress .sl").boundingBox();
+  await page.mouse.click(bar.x + bar.width * 0.6, bar.y + bar.height / 2);
+  await until("54 s", async () => { const t = await time(); return (t >= 53 && t < 57) || t; });
+  const volume = await page.locator(".volume .sl").boundingBox();
+  await page.mouse.click(volume.x + volume.width * 0.3, volume.y + volume.height / 2);
+  await page.keyboard.press("Space");
+  const at = await time();
+  await wait(700);
+  await nav("Bibliothèque");
+  await page.click('role=tab[name="Titres"]');
+  await page.goto("about:blank");
+  bench.kill();
+  await new Promise((r) => bench.once("exit", r));
+  await startBench();
+  await page.goto(`http://127.0.0.1:${PORT}/`);
+  await until("Spirale", async () => (await page.locator(".player .title").count()) > 0 && (await title()) === "Spirale");
+  same([await playing(), await time()], [false, at], "en pause, au même endroit :");
+  await until("le volume", async () => { const v = Number(await page.locator(".volume .sl").getAttribute("aria-valuenow")); return Math.abs(v - 30) <= 2 || v; });
+  await page.waitForSelector("text=Reprendre où tu t’es arrêté");
+  same(await page.getAttribute('role=tab[name="Titres"]', "aria-selected"), "true", "l'onglet :");
+  await page.click('.hero >> role=button[name="Continuer"]');
+  await until("la suite", async () => { const t = await time(); return ((await playing()) && t > at && t < at + 5) || t; });
+});
+
+await test("fenêtre étroite", async () => {
+  const width = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  await page.setViewportSize({ width: 900, height: 600 });
+  await nav("Bibliothèque");
+  await until("la file se cache, rien ne dépasse", async () => (await page.locator("aside.queue").count()) + (await width()) === 0);
+  await page.click('role=button[name="Montrer la file d’attente"]');
+  same(await page.locator("aside.queue").count(), 1);
+  await page.keyboard.press("Escape");
+  same(await page.locator("aside.queue").count(), 0, "Échap la referme :");
+  const cut = await page.evaluate(() => { const c = document.querySelector(".now .cover").getBoundingClientRect(), t = document.querySelector(".now .title").getBoundingClientRect(); return t.left >= c.right; });
+  same(cut, true, "le titre ne passe pas sous la pochette :");
+  await page.setViewportSize({ width: 1360, height: 880 });
+  await until("elle revient dans une grande fenêtre", async () => (await page.locator("aside.queue").count()) === 1);
+});
+
+await test("ce que Windows affiche", async () => {
+  await open("Marée haute");
+  await row("Sel").locator(".hit").click();
+  await until("le titre et la pochette", () => page.evaluate(() => {
+    const m = navigator.mediaSession.metadata;
+    return (m?.title === "Sel et lumière" && m.artist === "Nora Velin" && m.album === "Marée haute" && m.artwork[0]?.src.startsWith("blob:") && navigator.mediaSession.playbackState === "playing") || JSON.stringify([m?.title, m?.artwork[0]?.src]);
+  }));
+  same(await page.title(), "Sel et lumière · Nora Velin");
+  await page.keyboard.press("Space");
+  await until("le nom de l'appli en pause", async () => (await page.title()) === "Platine");
+});
+
+await test("un fichier disparu se saute", async () => {
+  const file = join(music, "Les Arcades", "Porte du sud", "02 Ocre.ogg");
+  renameSync(file, file + ".parti");
+  await open("Porte du sud");
+  await row("Ocre").locator(".hit").click();
+  await toast("introuvable");
+  await until("le suivant", async () => (await title()) === "La place vide" && (await playing()));
+  renameSync(file + ".parti", file);
+  noise.length = 0; // la page signale, à raison, le fichier manquant
+  await page.keyboard.press("Space");
+});
+
+await test("un disque débranché arrête la musique au bout de trois", async () => {
+  renameSync(music, music + "-parti");
+  await open("Jardin d'hiver");
+  await page.click('role=button[name="Tout lire"]');
+  await toast("Trois morceaux de suite ne se lisent pas");
+  same([await playing(), await page.locator(".toast.bad").count()], [false, 1], "arrêté, avec un seul message :");
+  await nav("Réglages");
+  await page.click("text=Actualiser");
+  await page.waitForSelector("text=Introuvable : le disque est-il branché ?");
+  renameSync(music + "-parti", music);
+  await page.click("text=Actualiser");
+  await until("retrouvé", async () => (await page.locator(".folders .warn").count()) === 0);
+  noise.length = 0;
+});
+
+await test("retirer un dossier, puis le remettre", async () => {
+  await nav("Réglages");
+  await page.click(`role=button[name="Retirer ${music}"]`);
+  await page.keyboard.press("Escape");
+  same(await page.locator(".folders li").count(), 1, "Échap annule :");
+  await page.click(`role=button[name="Retirer ${music}"]`);
+  await page.click('[role=dialog] >> role=button[name="Retirer"]');
+  await until("plus de dossier", async () => (await page.locator(".folders li").count()) === 0);
+  await nav("Bibliothèque");
+  await page.click("text=Utiliser mon dossier Musique");
+  await page.waitForSelector("text=6 albums");
+  await nav("Favoris");
+  same(await listed(), ["Bouture"], "le favori est revenu :");
+});
+
+await browser.close();
+bench.kill();
+await new Promise((r) => bench.once("exit", r));
+if (existsSync(home)) rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+console.log(failed ? `\n${failed} essai(s) en échec` : "\nTout est bon.");
+process.exit(failed ? 1 : 0);

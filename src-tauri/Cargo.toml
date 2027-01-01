@@ -1,0 +1,22 @@
+[package]
+name = "platine"
+version = "0.1.0"
+description = "Platine : ta musique, sur ton PC"
+edition = "2021"
+publish = false
+
+[lib]
+name = "platine_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+coeur = { path = "../coeur" }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"

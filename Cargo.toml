@@ -1,0 +1,19 @@
+[workspace]
+members = ["coeur", "src-tauri"]
+resolver = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+# Une erreur dans une tâche de fond n'arrête que cette tâche, pas l'application.
+panic = "unwind"
+strip = true
+
+# Les essais réduisent de vraies images : trop lent sans optimiser ces bibliothèques-là.
+[profile.dev.package]
+image.opt-level = 2
+zune-jpeg.opt-level = 2
+png.opt-level = 2
+fdeflate.opt-level = 2
+sha2.opt-level = 2

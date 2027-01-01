@@ -1,0 +1,64 @@
+name: Windows
+
+# Chaque envoi est compilé et essayé sur un vrai Windows. L'installateur se télécharge en bas de la page du résultat.
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - run: npm test
+      - run: cargo test -p coeur --locked
+      - run: cargo build -p coeur --examples --locked
+      - run: npm run app:build -- -- --locked
+
+      - name: L'écran, dans un navigateur
+        shell: bash
+        env:
+          NAVIGATEUR: msedge
+        run: |
+          npm install --no-save playwright-core@1
+          node essais/ecran.mjs
+
+      # Une carte son virtuelle : ces machines n'en ont pas.
+      - uses: LABSN/sound-ci-helpers@8d23f568d34e481a2ce2bc94445795476d29b53a
+
+      - name: L'application, comme chez quelqu'un
+        shell: pwsh
+        run: |
+          # Autorise le pilotage de la fenêtre (la variable d'environnement est ignorée en administrateur).
+          $reg = "HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+          New-Item $reg -Force | Out-Null
+          Set-ItemProperty $reg "platine.exe" "--remote-debugging-port=9222 --remote-allow-origins=*"
+          $setup = Get-Item target/release/bundle/nsis/*-setup.exe
+          Start-Process $setup -ArgumentList '/S' -Wait
+          node essais/windows.mjs "$env:LOCALAPPDATA\Platine\platine.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Platine pour Windows
+          path: target/release/bundle/nsis/*-setup.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Images des essais
+          path: essais/resultats
+          if-no-files-found: ignore

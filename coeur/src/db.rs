@@ -1,0 +1,92 @@
+//! La bibliothèque sur le disque. Un morceau qui disparaît n'est jamais effacé, seulement caché :
+//! un disque débranché ne doit faire perdre ni favoris, ni playlists.
+use crate::error::Res;
+use rusqlite::{Connection, ErrorCode};
+use std::{fs, path::Path, time::Duration};
+
+/// Les étapes de la base, dans l'ordre. Une étape déjà publiée ne se modifie plus : on en ajoute une.
+const STEPS: [&str; 1] = ["
+CREATE TABLE folders (path TEXT PRIMARY KEY, added INTEGER NOT NULL);
+CREATE TABLE tracks (
+  id INTEGER PRIMARY KEY,
+  path TEXT NOT NULL UNIQUE,
+  folder TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  modified INTEGER NOT NULL,
+  reader INTEGER NOT NULL,             -- version de la lecture : en changer fait tout relire
+  refused TEXT,                        -- 'unreadable', 'format', 'noise' : connu, mais pas montré
+  absent INTEGER NOT NULL DEFAULT 0,
+  title TEXT NOT NULL DEFAULT '',
+  artist TEXT NOT NULL DEFAULT '',
+  album TEXT,
+  album_artist TEXT,
+  album_key TEXT NOT NULL DEFAULT '',  -- les morceaux d'un même album ont la même
+  track INTEGER,
+  disc INTEGER,
+  year INTEGER,
+  duration REAL NOT NULL DEFAULT 0,
+  picture TEXT,
+  added INTEGER NOT NULL,
+  plays INTEGER NOT NULL DEFAULT 0,
+  played INTEGER
+);
+CREATE TABLE favorites (track INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE, added INTEGER NOT NULL);
+CREATE TABLE playlists (id INTEGER PRIMARY KEY, name TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE TABLE playlist_tracks (
+  playlist INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  track INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+  PRIMARY KEY (playlist, position)
+) WITHOUT ROWID;
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+"];
+
+pub fn open(file: &Path) -> Res<Connection> {
+    match connect(file) {
+        // Une base abîmée est mise de côté : Platine doit s'ouvrir quand même.
+        Err(e) if matches!(e.sqlite_error_code(), Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt)) => {
+            for end in ["", "-wal", "-shm"] {
+                let from = format!("{}{end}", file.display());
+                let _ = fs::rename(&from, format!("{}-abimee{end}", file.display()));
+            }
+            Ok(connect(file)?)
+        }
+        r => Ok(r?),
+    }
+}
+
+fn connect(file: &Path) -> rusqlite::Result<Connection> {
+    let mut db = Connection::open(file)?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    db.pragma_update(None, "journal_mode", "WAL")?;
+    db.pragma_update(None, "synchronous", "NORMAL")?;
+    db.pragma_update(None, "foreign_keys", true)?;
+    let done: usize = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    for (i, step) in STEPS.iter().enumerate().skip(done) {
+        let tx = db.transaction()?;
+        tx.execute_batch(step)?;
+        tx.pragma_update(None, "user_version", i + 1)?;
+        tx.commit()?;
+    }
+    Ok(db)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reopens_and_survives_damage() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("bibliotheque.db");
+        open(&file).unwrap().execute("INSERT INTO settings VALUES ('a', 'b')", []).unwrap();
+        let count = |db: &Connection| db.query_row("SELECT count(*) FROM settings", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(count(&open(&file).unwrap()), 1);
+        for end in ["-wal", "-shm"] {
+            let _ = fs::remove_file(format!("{}{end}", file.display()));
+        }
+        fs::write(&file, vec![b'x'; 9000]).unwrap();
+        assert_eq!(count(&open(&file).unwrap()), 0);
+        assert!(tmp.path().join("bibliotheque.db-abimee").exists());
+    }
+}
