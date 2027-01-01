@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: iphone-${{ github.ref }}
+  group: iphone-${{ github.ref }}-${{ inputs.mac || 'macos-26' }}
   cancel-in-progress: true
 
 jobs:

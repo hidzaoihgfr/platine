@@ -47,13 +47,15 @@ final class ParcoursTests: XCTestCase {
     }
     private func see(_ e: XCUIElement, _ seconds: TimeInterval = 15) { until("absent : \(e)", seconds) { e.exists } }
     private func button(_ label: String) -> XCUIElement { app.buttons[label].firstMatch }
+    /// iOS range parfois un même élément sous un autre type : seul son nom compte.
+    private func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
     private func tap(_ label: String) {
         let b = button(label)
         until("impossible à toucher : \(label)") { b.exists && b.isHittable }
         b.tap()
     }
     /// Le titre affiché par le petit lecteur.
-    private var playing: String { app.otherElements["petit lecteur"].firstMatch.label.replacingOccurrences(of: "Lecture en cours : ", with: "") }
+    private var playing: String { any("petit lecteur").label.replacingOccurrences(of: "Lecture en cours : ", with: "") }
     private var isPlaying: Bool { app.buttons["lire"].firstMatch.label == "Pause" }
 
     // MARK: Le parcours
@@ -104,10 +106,10 @@ final class ParcoursTests: XCTestCase {
         long.tap()
         tap("Tout lire")
         until("la lecture") { self.playing == "Spirale" && self.isPlaying }
-        app.otherElements["petit lecteur"].firstMatch.tap()
+        any("petit lecteur").tap()
         see(app.buttons["lire grand"])
         tap("Ajouter aux favoris")
-        let bar = app.otherElements["position"].firstMatch
+        let bar = any("position")
         bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
         until("le milieu du morceau") { let v = bar.value as? String ?? ""; return v.hasPrefix("0:4") }
         usleep(900_000)
@@ -141,7 +143,7 @@ final class ParcoursTests: XCTestCase {
         try pc("phone_close")
         tap("Connexion")
         tap("Actualiser ma musique")
-        until("le PC est parti", 30) { self.app.staticTexts["Il ne répond pas"].exists || self.app.otherElements["état"].firstMatch.label.contains("répond pas") }
+        until("le PC est parti", 30) { self.any("état").label.contains("répond pas") }
         photo("8-connexion")
         tap("Musique")
         tap("Tout lire")
@@ -160,7 +162,7 @@ final class ParcoursTests: XCTestCase {
         app.launchArguments = []
         app.launch()
         see(album, 30)
-        XCTAssertTrue(app.otherElements["petit lecteur"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(any("petit lecteur").waitForExistence(timeout: 10))
         XCTAssertFalse(isPlaying, "la musique ne démarre pas toute seule")
     }
 
