@@ -87,16 +87,25 @@ struct Page<Content: View>: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: barsHeight(player)) }
         .modifier(Refresh(on: refresh))
         .background { Silk(picture: picture) }
-        // L'heure et la batterie restent lisibles quand la page passe dessous.
-        .overlay(alignment: .top) {
-            LinearGradient(colors: [Color.night.opacity(picture == nil ? 0.85 : 0.25), Color.night.opacity(0)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 12).ignoresSafeArea(edges: .top).allowsHitTesting(false)
+        .overlay { Veils(top: picture == nil ? 0.85 : 0.25, bars: barsHeight(player)) }
+    }
+}
+
+/// Le haut et le bas de la page s'assombrissent : l'heure reste lisible, et ce qui passe derrière les barres s'efface.
+private struct Veils: View {
+    let top: Double
+    let bars: CGFloat
+
+    var body: some View {
+        GeometryReader { g in
+            let up = g.safeAreaInsets.top, down = g.safeAreaInsets.bottom
+            LinearGradient(colors: [Color.night.opacity(top), Color.night.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: up + 12).offset(y: -up)
+            LinearGradient(stops: [.init(color: Color.night.opacity(0), location: 0), .init(color: Color.night.opacity(0.62), location: 0.6), .init(color: Color.night.opacity(0.85), location: 1)], startPoint: .top, endPoint: .bottom)
+                .frame(height: bars * 0.9 + down).offset(y: g.size.height - bars * 0.9)
         }
-        // Et ce qui passe derrière les barres s'efface en descendant.
-        .overlay(alignment: .bottom) {
-            LinearGradient(stops: [.init(color: Color.night.opacity(0), location: 0), .init(color: Color.night.opacity(0.62), location: 0.62), .init(color: Color.night.opacity(0.8), location: 1)], startPoint: .top, endPoint: .bottom)
-                .frame(height: barsHeight(player) * 0.9).ignoresSafeArea(edges: .bottom).allowsHitTesting(false)
-        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

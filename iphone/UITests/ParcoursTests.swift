@@ -62,15 +62,39 @@ final class ParcoursTests: XCTestCase {
 
     /// Écoute un album jusqu'au bout : chaque morceau passe, dans l'ordre, puis la file revient au début et attend.
     private func listen(to titles: [String]) {
-        var heard: [String] = []
-        let start = Date()
-        until("l'album entier, puis le retour au début", 40) {
+        var heard: [String] = [], times: [Date] = [Date()]
+        until("l'album entier, puis le retour au début", 60) {
             let t = self.playing
-            if heard.last != t { heard.append(t) }
+            if heard.last != t {
+                if !heard.isEmpty { times.append(Date()) }
+                heard.append(t)
+            }
             return heard.count > titles.count && !self.isPlaying
         }
         XCTAssertEqual(heard, titles + [titles[0]])
-        print("MESURE|\(titles.count) morceaux de deux secondes en \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
+        let each = zip(times.dropFirst(), times).map { $0.timeIntervalSince($1) }
+        print("MESURE|\(zip(titles, each).map { "\($0) \(String(format: "%.1f", $1)) s" }.joined(separator: ", "))")
+        slow += each.filter { $0 > 5 }.count
+    }
+    /// Les morceaux de deux secondes qui en ont pris plus de cinq.
+    private var slow = 0
+
+    /// Tous les albums, l'un après l'autre : aucun silence ne doit s'installer.
+    func testEveryAlbum() throws {
+        app.launchArguments = ["--neuf"]
+        app.launch()
+        see(app.staticTexts["Retrouve la musique de ton PC"])
+        XCUIDevice.shared.system.open(URL(string: try XCTUnwrap(try invitation()["link"] as? String))!)
+        see(button("Album Marée haute, Nora Velin"), 30)
+        let albums = [("Marée haute, Nora Velin", ["Premier rivage", "Sel et lumière", "Les bouées"]), ("Porte du sud, Les Arcades", ["Midi aux arcades", "Ocre", "La place vide", "Brique après brique"]), ("Deux lunes, Milo Sand", ["Éclipse", "Orbite basse", "Apogée"]), ("Jardin d'hiver, Ana Corail", ["Serre chaude", "Bouture", "Lierre", "Rosée"]), ("Été double, Solane", ["Mars en été", "Juillet encore", "Piscine vide", "Septembre non"])]
+        for (album, titles) in albums {
+            button("Album \(album)").tap()
+            tap("Tout lire")
+            until("la lecture") { self.playing == titles[0] && self.isPlaying }
+            listen(to: titles)
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+        XCTAssertEqual(slow, 0, "des morceaux se font attendre")
     }
 
     // MARK: Le parcours

@@ -1,7 +1,16 @@
 import AVFoundation
 import Combine
 import MediaPlayer
+import OSLog
 import UIKit
+
+/// Ce que vit le lecteur, lisible dans le journal du système pendant les essais. L'appli installée n'écrit rien.
+func trace(_ s: @autoclosure () -> String) {
+    #if DEBUG
+    let text = s()
+    Logger(subsystem: "app.musique.iphone", category: "lecteur").notice("\(text, privacy: .public)")
+    #endif
+}
 
 /// L'heure dans le morceau, à part : elle change quatre fois par seconde, et seule la barre a besoin de la suivre.
 @MainActor
@@ -81,6 +90,7 @@ final class Player: NSObject, ObservableObject {
 
     private func load(_ key: Int, _ item: AVPlayerItem) {
         let watch = item.observe(\.status) { [weak self] item, _ in
+            trace("état \(item.status.rawValue) \(item.error.map { String(describing: $0) } ?? "")")
             if item.status == .failed { Task { @MainActor in self?.broke(item) } }
         }
         deck.insert(item, after: loaded.last?.item)
@@ -118,6 +128,7 @@ final class Player: NSObject, ObservableObject {
         guard let e = queue.now, let t = track(e) else { return stop() }
         turn += 1
         let mine = turn
+        trace("départ \(mine) : \(t.title) (\(t.kind)) à \(Int(at)) s, déjà prêts \(loaded.count)")
         begin(t, at: at)
         playing = true
         wakeSound()
@@ -135,6 +146,7 @@ final class Player: NSObject, ObservableObject {
             do {
                 let item = try await make(t)
                 guard mine == turn else { return }
+                trace("posé \(mine) : \(t.title)")
                 load(e.key, item)
                 if at > 0 {
                     await ready(item)
@@ -171,6 +183,7 @@ final class Player: NSObject, ObservableObject {
             await ready(first.item)
             guard !Task.isCancelled, let item = try? await make(t) else { return }
             guard !Task.isCancelled, mine == turn, loaded.count == 1, loaded[0].item === first.item, following()?.key == next.key else { return }
+            trace("suivant posé : \(t.title)")
             load(next.key, item)
         }
     }
@@ -220,6 +233,7 @@ final class Player: NSObject, ObservableObject {
     // MARK: Les fins et les pannes
 
     private func ended(_ item: AVPlayerItem) {
+        trace("fini : \(current?.title ?? "?"), \(loaded.first?.item === item ? "attendu" : "inattendu"), suivant prêt : \(loaded.count > 1)")
         guard loaded.first?.item === item else { return }
         countPlay(ended: true)
         guard let to = queue.next(auto: true) else { return finish() }
@@ -308,6 +322,7 @@ final class Player: NSObject, ObservableObject {
     /// Le son est-il là, ou se fait-il attendre ?
     private func look() {
         let wait = playing && deck.timeControlStatus == .waitingToPlayAtSpecifiedRate
+        trace("son \(deck.timeControlStatus.rawValue) \(deck.reasonForWaitingToPlay?.rawValue ?? "") veut \(playing) posés \(loaded.count) sur \(deck.items().count)")
         guard wait != waiting, !loaded.isEmpty else { return }
         waiting = wait
         tell()
@@ -317,6 +332,7 @@ final class Player: NSObject, ObservableObject {
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             guard mine == turn, waiting, playing, let t, t.id == current?.id, !downloads.has(t.id) else { return }
             // Trop long : le PC s'est endormi, ou a changé d'adresse.
+            trace("trop long : \(t.title), \(deck.reasonForWaitingToPlay?.rawValue ?? ""), tampon \(deck.currentItem?.loadedTimeRanges.count ?? -1), prêt \(deck.currentItem?.status.rawValue ?? -1)")
             if await link.find() {
                 if mine == turn, waiting { start(at: time.position) }
             } else if mine == turn { lost() }

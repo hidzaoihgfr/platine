@@ -21,6 +21,10 @@ TEST_RUNNER_BANC=http://127.0.0.1:4990 TEST_RUNNER_PHOTOS="$PWD/photos" \
 code=$?
 grep -vE "^ +t = |^ +nn " "essais-$1.txt" | grep -E "MESURE|error:|Test Case.*(failed|passed)|Executed|ÉCRAN|^ .*(label|identifier)" | cut -c1-300 | head -220
 [ $code = 0 ] || tail -20 "essais-$1.txt"
+if [ "$1" = PlatineUITests ]; then
+  echo "--- Ce que le lecteur a vécu"
+  xcrun simctl spawn "$IPHONE" log show --style compact --last 20m --predicate 'subsystem == "app.musique.iphone"' 2>/dev/null | sed -E 's/^[0-9-]+ ([0-9:.]+) .*lecteur\] /LECTEUR|\1 /' | grep "^LECTEUR" | cut -c1-260 | tail -400
+fi
 # Les photos, glissées dans le journal : on les voit sans rien télécharger.
 for f in photos/*.png; do
   [ -e "$f" ] || continue
