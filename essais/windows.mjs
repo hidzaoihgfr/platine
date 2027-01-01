@@ -72,7 +72,26 @@ async function test(name, job) {
   }
   await page?.screenshot({ path: join(results, name.replace(/\W+/g, "-") + ".png") }).catch(() => {});
 }
-const ps = (script) => execFileSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" }).trim();
+/** PowerShell, sans que les guillemets ni les accents se perdent en route. */
+const ps = (script) => {
+  const whole = `$ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8\n${script}`;
+  return execFileSync("powershell", ["-NoProfile", "-EncodedCommand", Buffer.from(whole, "utf16le").toString("base64")], { encoding: "utf8" }).trim();
+};
+/** Une photo de l'écran entier, glissée dans le journal : on la voit sans rien télécharger. */
+const photo = (name) => {
+  const image = ps(`
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $i = New-Object Drawing.Bitmap $b.Width, $b.Height
+    [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+    $jpeg = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | ? { $_.MimeType -eq 'image/jpeg' }
+    $how = New-Object Drawing.Imaging.EncoderParameters 1
+    $how.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]72)
+    $m = New-Object IO.MemoryStream
+    $i.Save($m, $jpeg, $how)
+    [Convert]::ToBase64String($m.ToArray())`);
+  for (let i = 0; i < image.length; i += 8000) console.log(`PHOTO|${name}|${image.slice(i, i + 8000)}`);
+};
 const title = () => page.locator(".player .title").textContent();
 const playing = async () => (await page.locator(".buttons .playbtn").getAttribute("aria-label")) === "Pause";
 const time = async () => (await page.locator(".progress .num").first().textContent()).split(":").reduce((s, x) => s * 60 + Number(x), 0);
@@ -129,6 +148,7 @@ await test("ce que Windows voit de la musique", async () => {
   await page.click('role=button[name="Tout lire"]');
   await until("la lecture", playing);
   await wait(1200);
+  photo("album");
   const seen = panel("voir").split(/\r?\n/);
   if (seen.length !== 1 || !seen[0].startsWith("app.musique.bureau | Premier rivage | Nora Velin | Marée haute | Playing | pochette True | 2 s")) throw new Error(JSON.stringify(seen));
   return seen[0];
@@ -146,12 +166,55 @@ await test("les touches de musique du clavier", async () => {
   panel("TrySkipNextAsync");
   await until("le suivant", async () => (await title()) === "Sel et lumière" || (await title()));
   await page.click('role=button[name="Ne plus répéter"]');
+});
+await test("choisir un dossier dans la fenêtre de Windows", async () => {
+  await page.click('nav >> role=button[name="Réglages"]');
+  await page.click("text=Ajouter un dossier");
+  // Écrit le chemin et valide, comme au clavier.
+  const found = ps(`
+    Add-Type @"
+      using System; using System.Runtime.InteropServices;
+      public class Win {
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, string l);
+        [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+        [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+      }
+"@
+    for ($i = 0; $i -lt 40; $i++) { $h = [Win]::FindWindow("#32770", "Choisis ton dossier de musique"); if ($h -ne 0) { break }; Start-Sleep -Milliseconds 250 }
+    if ($h -eq 0) { "fenêtre introuvable"; exit }
+    Start-Sleep -Milliseconds 800
+    $edit = [Win]::FindWindowEx($h, 0, "Edit", $null)
+    [Win]::SendMessage($edit, 0x000C, 0, '${music.replace(/'/g, "''")}') | Out-Null
+    [Win]::PostMessage($h, 0x0111, 1, [Win]::GetDlgItem($h, 1)) | Out-Null
+    "ok"`);
+  if (found !== "ok") throw new Error(found);
+  await page.waitForSelector(".toast >> text=Ce dossier est déjà dans ta bibliothèque.");
+});
+const win = (what) => page.evaluate((what) => window.__TAURI_INTERNALS__.invoke("plugin:window|" + what, { label: "main" }), what);
+await test("agrandir et rétablir", async () => {
+  await page.click('role=button[name="Agrandir"]');
+  await until("agrandie", () => win("is_maximized"));
   await page.click('nav >> role=button[name="Bibliothèque"]');
-  await page.click('.card .hit[aria-label^="Album Cercle lent"]');
+  await wait(900);
+  photo("agrandie");
+  await page.click('role=button[name="Rétablir"]');
+  await until("rétablie", async () => !(await win("is_maximized")));
+});
+await test("la musique continue quand la fenêtre est réduite", async () => {
+  await page.click('nav >> role=button[name="Bibliothèque"]');
+  await page.click('.card .hit[aria-label^="Album Porte du sud"]');
   await page.click('role=button[name="Tout lire"]');
-  const bar = await page.locator(".progress .sl").boundingBox();
-  await page.mouse.click(bar.x + bar.width / 2, bar.y + bar.height / 2);
-  await until("Spirale, au milieu", async () => ((await title()) === "Spirale" && (await time()) >= 44) || (await time()));
+  await until("la lecture", playing);
+  await page.click('role=button[name="Réduire"]');
+  await until("réduite", () => win("is_minimized"));
+  const seen = new Set();
+  await until("les quatre morceaux", async () => (seen.add(await title()), !(await playing())) || [...seen], 25000);
+  if (seen.size < 4) throw new Error("morceaux sautés : " + [...seen]);
+  // Rouvrir Platine montre la fenêtre qui est déjà là.
+  spawn(exe, [], { stdio: "ignore" });
+  await until("revenue", async () => !(await win("is_minimized")));
 });
 await test("montrer le fichier", async () => {
   const t = (await core("library")).tracks.find((t) => t.title === "Spirale");
@@ -159,6 +222,13 @@ await test("montrer le fichier", async () => {
 });
 await test("mémoire", async () => ps(`(Get-Process | ? { $_.ProcessName -in 'platine','msedgewebview2' } | Measure-Object WorkingSet64 -Sum).Sum / 1MB`) + " Mo");
 await test("fermeture", async () => {
+  await page.click('nav >> role=button[name="Bibliothèque"]');
+  await page.click('.card .hit[aria-label^="Album Cercle lent"]');
+  await page.click('role=button[name="Tout lire"]');
+  const bar = await page.locator(".progress .sl").boundingBox();
+  await page.mouse.click(bar.x + bar.width / 2, bar.y + bar.height / 2);
+  await until("Spirale, au milieu", async () => ((await title()) === "Spirale" && (await time()) >= 44) || (await time()));
+  await wait(600);
   const at = await time();
   const code = await stop();
   if (code !== 0) throw new Error("code de sortie : " + code);
