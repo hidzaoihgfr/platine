@@ -143,14 +143,14 @@ function Steps({ done }: { done: () => Promise<void> }) {
           <button type="button" className="link" onClick={page("signup")}>
             compte gratuit chez Backblaze
           </button>
-          , l’hébergeur. Comme région, choisis « EU Central ».
+          , l’hébergeur. Comme région, choisis « EU Central ».
         </li>
         <li>
           Sur sa page{" "}
           <button type="button" className="link" onClick={page("keys")}>
             Application Keys
           </button>
-          , clique sur « Add a New Application Key ». Donne-lui le nom « platine », ne change rien d’autre, et valide.
+          , clique sur « Add a New Application Key ». Donne-lui le nom « platine », ne change rien d’autre, et valide.
         </li>
         <li>Copie ici les deux lignes qui s’affichent. La deuxième ne se montre qu’une fois.</li>
       </ol>
