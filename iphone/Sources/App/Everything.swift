@@ -61,7 +61,11 @@ final class Everything {
             Secrets.write(nil, .web)
             for k in UserDefaults.standard.dictionaryRepresentation().keys { UserDefaults.standard.removeObject(forKey: k) }
         }
-        if CommandLine.arguments.contains("--neuf") || CommandLine.arguments.contains("--relire") { Incoming.empty() }
+        // Ou d'une appli qui n'a encore rien écouté.
+        if CommandLine.arguments.contains("--neuf") || CommandLine.arguments.contains("--relire") {
+            Incoming.empty()
+            try? FileManager.default.removeItem(at: Disk.home.appendingPathComponent("file.json"))
+        }
         watchScreen()
         #endif
         link = Link()

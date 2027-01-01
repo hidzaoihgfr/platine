@@ -96,7 +96,7 @@ final class ParcoursTests: XCTestCase {
                     print("MESURE|trop lent, on recommence : \(album)")
                     app.launchArguments = ["--relire"]
                     app.launch()
-                    see(button("Album \(album)"), 30)
+                    see(button("Album \(album)"))
                 }
                 slow = 0
                 button("Album \(album)").tap()
