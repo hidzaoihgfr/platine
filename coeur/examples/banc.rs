@@ -57,6 +57,7 @@ fn answer(mut r: Request, core: &Arc<Core>, screen: &str, pick: Option<&str>, po
             }),
             "set_startup" => Ok(json!(STARTUP.store(args["on"] == true, Relaxed))),
             "phone_allow" => Ok(json!(ALLOWED.store(true, Relaxed))),
+            "phone_help" => Ok(Value::Null),
             _ => core.call(name, &args),
         };
         let body = match result {

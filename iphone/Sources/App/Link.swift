@@ -116,8 +116,10 @@ final class Link: ObservableObject {
         var list: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&list) == 0 else { return [] }
         defer { freeifaddrs(list) }
-        for p in sequence(first: list, next: { $0?.pointee.ifa_next }) {
-            guard let i = p?.pointee, let a = i.ifa_addr, a.pointee.sa_family == UInt8(AF_INET), i.ifa_flags & UInt32(IFF_UP) != 0 else { continue }
+        var next = list
+        while let i = next?.pointee {
+            next = i.ifa_next
+            guard let a = i.ifa_addr, a.pointee.sa_family == UInt8(AF_INET), i.ifa_flags & UInt32(IFF_UP) != 0 else { continue }
             let name = String(cString: i.ifa_name)
             guard name.hasPrefix("en") || name.hasPrefix("bridge") else { continue }
             var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))

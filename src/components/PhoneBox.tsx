@@ -63,7 +63,12 @@ export function PhoneBox({ phones, act }: { phones: Phones; act: Act }) {
           <>
             <ol>
               <li>Mets l’iPhone sur le même Wi-Fi que ce PC.</li>
-              <li>Ouvre Platine sur l’iPhone.</li>
+              <li>
+                Ouvre Platine sur l’iPhone.{" "}
+                <button type="button" className="link" onClick={() => void act("phone_help")}>
+                  Pas encore installé ?
+                </button>
+              </li>
               <li>Scanne ce code avec l’appli.</li>
             </ol>
             <p className="faint">Le code sert une seule fois. Seuls tes appareils ont accès à ta musique.</p>

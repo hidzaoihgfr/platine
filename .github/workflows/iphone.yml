@@ -38,6 +38,7 @@ jobs:
           # Il met plusieurs minutes à s'allumer : autant qu'il commence tout de suite.
           nohup xcrun simctl boot "$id" > /dev/null 2>&1 &
       - name: Compiler l'appli, et le serveur du PC
+        id: compiler
         run: |
           cargo build -p coeur --examples --locked > cargo.txt 2>&1 &
           cd iphone
@@ -48,7 +49,7 @@ jobs:
       - name: La logique
         run: bash essais/iphone.sh PlatineTests
       - name: L'appli, comme dans une main
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
         run: bash essais/iphone.sh PlatineUITests
       - uses: actions/upload-artifact@v4
         if: always()

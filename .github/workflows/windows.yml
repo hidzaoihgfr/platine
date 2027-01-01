@@ -3,7 +3,7 @@ name: Windows
 # Chaque envoi est compilé et essayé sur un vrai Windows. L'installateur se télécharge en bas de la page du résultat.
 on:
   push:
-    paths-ignore: ["iphone/**", ".github/workflows/iphone.yml", "CLAUDE.md"]
+    paths-ignore: ["iphone/**", "essais/iphone.sh", ".github/workflows/iphone.yml", "CLAUDE.md"]
   workflow_dispatch:
 
 permissions:

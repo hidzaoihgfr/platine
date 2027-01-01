@@ -66,6 +66,8 @@ fn answer(app: &AppHandle, core: &Arc<Core>, name: &str, args: &Value) -> Result
         "phone_allow" => firewall::allow().map(|()| Value::Null),
         #[cfg(windows)]
         "set_startup" => startup::set(args["on"] == true).map(|()| Value::Null).map_err(|_| "Windows refuse de changer ce réglage.".into()),
+        // Comment installer l'appli sur l'iPhone : la marche à suivre est sur la page du projet.
+        "phone_help" => tauri_plugin_opener::open_url("https://github.com/hidzaoihgfr/platine#sur-liphone", None::<&str>).map(|()| Value::Null).map_err(|_| "Le navigateur ne s'ouvre pas.".into()),
         "phone_open" | "phone_close" | "phone_invite" => {
             let r = core.call(name, args).map_err(|e| e.0);
             tray::sync(app, core.serves_phones());

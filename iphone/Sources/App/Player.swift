@@ -49,6 +49,7 @@ final class Player: NSObject, ObservableObject {
     private var saving: Task<Void, Never>?
     private var art: (name: String, image: UIImage)?
     private var watches: [NSKeyValueObservation] = []
+    private var ticker: Any?
     private var cut = false
 
     init(link: Link, store: Store, downloads: Downloads, covers: Covers, notices: Notices) {
@@ -59,7 +60,7 @@ final class Player: NSObject, ObservableObject {
         self.notices = notices
         super.init()
         deck.actionAtItemEnd = .advance
-        deck.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] t in
+        ticker = deck.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] t in
             MainActor.assumeIsolated { self?.tick(t.seconds) }
         }
         watches.append(deck.observe(\.timeControlStatus) { [weak self] _, _ in

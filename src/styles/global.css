@@ -1505,6 +1505,11 @@ button:disabled {
   gap: 7px;
   font-size: 16px;
 }
+.phone ol .link {
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .qr {
   flex: none;
   width: 236px;
