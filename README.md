@@ -1,6 +1,6 @@
 # Platine
 
-Ta musique, rangée sur ton PC, dans une appli à toi, et sur ton iPhone : albums, artistes, favoris, playlists. Sans compte, sans pub, sans internet.
+Ta musique, rangée sur ton PC, dans une appli à toi, et sur ton iPhone : albums, artistes, favoris, playlists. Sans pub, et sans internet, sauf si tu veux l'écouter hors de chez toi.
 
 - **[Télécharger Platine pour Windows](https://github.com/hidzaoihgfr/platine/releases/latest/download/Platine-setup.exe)**. Windows prévient que l'appli n'est pas signée : « Informations complémentaires », puis « Exécuter quand même ».
 - **[Télécharger Platine pour iPhone](https://github.com/hidzaoihgfr/platine/releases/latest/download/Platine.ipa)**, puis suis [ces étapes](#sur-liphone).
@@ -27,6 +27,15 @@ C'est gratuit : ton identifiant Apple suffit. Il faut un câble la première foi
 5. Dans Platine sur le PC : **Réglages › Afficher le QR code**. Ouvre Platine sur l'iPhone, et scanne-le.
 
 Apple ne laisse vivre ces applis que sept jours, et trois à la fois. Sideloadly les renouvelle tout seul, avant la fin, quand le PC est allumé et que l'iPhone est sur le même Wi-Fi, écran allumé : dans iTunes, coche « Synchroniser avec cet iPhone en Wi-Fi ». Si l'appli ne s'ouvre plus, recommence l'étape 3 avec le même identifiant, sans la supprimer : ta musique téléchargée reste là. Ce n'est pas un outil d'Apple : si tu préfères ne pas lui confier ton identifiant habituel, crées-en un rien que pour lui.
+
+## Hors de chez toi
+
+Platine peut garder une copie de ta musique dans un espace privé chez [Backblaze](https://www.backblaze.com/cloud-storage) : 10 Go gratuits, sans carte bancaire. Ton iPhone l'écoute et la télécharge alors de partout, même PC éteint.
+
+1. Sur le PC, dans Platine : **Réglages › Écouter hors de chez toi › Commencer**, puis suis les trois étapes affichées.
+2. Une fois ta musique en ligne, ouvre Platine sur l'iPhone, chez toi : il reçoit sa clé, et c'est fini.
+
+Si tout ne tient pas, tes favoris et tes playlists passent d'abord, et Platine s'arrête avant la limite. « Effacer du web » retire tout, et ne touche pas aux fichiers de ton PC. En 4G, écouter prend environ 100 Mo par heure ; ce que tu as téléchargé ne prend rien.
 
 ## Comment c'est fait
 
@@ -56,4 +65,4 @@ Sur GitHub, chaque envoi est compilé et essayé sur un vrai Windows, et dans un
 
 ## Entre l'iPhone et le PC
 
-Le PC montre un code dans un QR code, qui ne sert qu'une fois. L'iPhone et le PC en tirent la même clé, chacun de son côté, puis chaque demande est signée avec elle : le code et la clé ne passent jamais par le Wi-Fi. Un appareil inconnu, ou retiré dans les réglages, n'a accès à rien. La musique elle-même n'est pas chiffrée : elle ne sort pas du réseau de la maison.
+Le PC montre un code dans un QR code, qui ne sert qu'une fois. L'iPhone et le PC en tirent la même clé, chacun de son côté, puis chaque demande est signée avec elle : le code et la clé ne passent jamais par le Wi-Fi. Un appareil inconnu, ou retiré dans les réglages, n'a accès à rien. La musique elle-même n'est pas chiffrée : elle ne sort pas du réseau de la maison. La copie en ligne, elle, voyage chiffrée, et chaque iPhone a sa propre clé, qui ne sait que lire.

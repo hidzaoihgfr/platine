@@ -1,6 +1,6 @@
 [package]
 name = "platine"
-version = "0.2.0"
+version = "0.3.0"
 description = "Platine : ta musique, sur ton PC"
 edition = "2021"
 publish = false
