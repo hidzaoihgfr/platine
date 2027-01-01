@@ -253,6 +253,35 @@ final class InvitationTests: XCTestCase {
         XCTAssertEqual(Invitation.code("OIL0-0000-0000-0000"), "0110000000000000")
         for bad in ["", "K7QX", "K7QX-M2PD-9RTV-4WYU", "K7QX-M2PD-9RTV-4WYZ1"] { XCTAssertNil(Invitation.code(bad), bad) }
     }
+    func testWhoAnswers() throws {
+        // Une vraie porte ouverte, sur cette machine.
+        #if canImport(Darwin)
+        let door = socket(AF_INET, SOCK_STREAM, 0)
+        #else
+        let door = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
+        #endif
+        defer { close(door) }
+        var a = sockaddr_in()
+        a.sin_family = sa_family_t(AF_INET)
+        a.sin_addr.s_addr = UInt32(0x7F00_0001).bigEndian
+        var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        withUnsafeMutablePointer(to: &a) { p in
+            p.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                XCTAssertEqual(bind(door, $0, size), 0)
+                XCTAssertEqual(listen(door, 4), 0)
+                XCTAssertEqual(getsockname(door, $0, &size), 0)
+            }
+        }
+        let port = Int(UInt16(bigEndian: a.sin_port))
+        // 192.0.2.x ne mène nulle part : ces adresses sont réservées aux exemples.
+        let start = Date()
+        let all = (1...240).map { "192.0.2.\($0)" } + ["127.0.0.1", "pas une adresse"]
+        XCTAssertEqual(whoAnswers(all, port, wait: 0.3), ["127.0.0.1"])
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3)
+        XCTAssertEqual(whoAnswers(["127.0.0.1"], 1, wait: 0.3), [], "porte fermée")
+        XCTAssertEqual(whoAnswers([], port, wait: 1), [])
+    }
+
     func testNeighbours() {
         let all = neighbours("192.168.1.20")
         XCTAssertEqual(all.count, 253)

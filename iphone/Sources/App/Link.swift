@@ -99,13 +99,11 @@ final class Link: ObservableObject {
         }
     }
 
-    /// Toute la maison, soixante adresses à la fois.
+    /// Toute la maison. On frappe partout, et on ne parle qu'à ceux qui ouvrent.
     private nonisolated static func everywhere(_ port: Int, id: String?) async -> Found? {
         for mine in addresses() {
-            let all = [mine] + neighbours(mine)
-            for from in stride(from: 0, to: all.count, by: 64) {
-                if let f = await first(Array(all[from..<min(from + 64, all.count)]), [port], id: id, wait: 1.5) { return f }
-            }
+            let open = await Task.detached(priority: .userInitiated) { whoAnswers([mine] + neighbours(mine), port, wait: 1) }.value
+            if let f = await first(open, [port], id: id, wait: 5) { return f }
         }
         return nil
     }
@@ -158,7 +156,7 @@ final class Link: ObservableObject {
         var found = await Link.first(pc.hosts, [pc.port], id: pc.id, wait: near ? 2 : 3)
         if !near {
             // Un autre programme lui a peut-être pris sa porte : il essaie alors les suivantes.
-            if found == nil { found = await Link.first(pc.hosts, Array(4533...4542), id: pc.id, wait: 1.5) }
+            if found == nil { found = await Link.first(pc.hosts, Array(4533...4542), id: pc.id, wait: 2) }
             // Ou la box lui a donné une autre adresse.
             if found == nil { found = await Link.everywhere(pc.port, id: pc.id) }
         }
@@ -199,7 +197,7 @@ final class Link: ObservableObject {
         let end = Date().addingTimeInterval(25)
         var found: Found?
         repeat {
-            if let i { found = await Link.first(i.hosts, [port], id: i.pc, wait: 3) }
+            if let i { found = await Link.first(i.hosts, [port], id: i.pc, wait: 4) }
             if found == nil { found = await Link.everywhere(port, id: i?.pc) }
             if found == nil { try await Task.sleep(nanoseconds: 800_000_000) }
         } while found == nil && Date() < end

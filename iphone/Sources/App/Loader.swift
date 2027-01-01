@@ -41,6 +41,7 @@ final class Loader: NSObject, AVAssetResourceLoaderDelegate {
             info.contentLength = Int64(source.size)
             info.isByteRangeAccessSupported = true
         }
+        trace("demande \(source.type) : \(request.contentInformationRequest == nil ? "" : "nature, ")\(request.dataRequest.map { "\($0.requestedOffset) + \($0.requestedLength)\($0.requestsAllDataToEndOfResource ? ", jusqu'au bout" : "")" } ?? "rien") sur \(source.size)")
         feed(request, given: 0)
         return true
     }
@@ -177,6 +178,7 @@ final class Incoming: NSObject, Bytes, URLSessionDataDelegate {
             try? FileManager.default.removeItem(at: place)
             do { try FileManager.default.moveItem(at: part, to: place) } catch { trouble = error }
             done = trouble == nil
+            trace("arrivé : \(size) octets, \(trouble.map { String(describing: $0) } ?? "entier")")
         }
     }
 }

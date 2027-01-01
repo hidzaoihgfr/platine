@@ -58,6 +58,7 @@ final class Player: NSObject, ObservableObject {
     private var retried: Int?
     private var savedAt = 0.0
     private var saving: Task<Void, Never>?
+    private var watching: Task<Void, Never>?
     private var art: (name: String, image: UIImage)?
     private var watches: [NSKeyValueObservation] = []
     private var ticker: Any?
@@ -106,7 +107,9 @@ final class Player: NSObject, ObservableObject {
         preparing?.cancel()
         loaded = []
         deck.pause()
+        trace("platine arrêtée")
         deck.removeAllItems()
+        trace("platine vidée")
     }
 
     /// Un nouveau morceau commence : tout repart de zéro.
@@ -147,6 +150,7 @@ final class Player: NSObject, ObservableObject {
         }
         unload()
         waiting = true
+        watch()
         Task {
             do {
                 let item = try await make(t)
@@ -253,6 +257,7 @@ final class Player: NSObject, ObservableObject {
         waiting = false
         if let t = track(queue.now) { begin(t) }
         remember()
+        trace("file finie")
     }
 
     private func stop() {
@@ -331,22 +336,36 @@ final class Player: NSObject, ObservableObject {
         guard wait != waiting, !loaded.isEmpty else { return }
         waiting = wait
         tell()
-        guard wait else { return }
+        if wait { watch() }
+    }
+
+    /// Le son se fait attendre : rien ne doit rester muet longtemps.
+    private func watch() {
+        watching?.cancel()
         let mine = turn, t = current
-        Task {
-            // iOS hésite parfois longtemps alors que le début du morceau est déjà là : on joue sans attendre.
+        func stuck() -> Bool { !Task.isCancelled && mine == turn && waiting && playing && t?.id == current?.id }
+        watching = Task {
+            // iOS hésite parfois alors que le début du morceau est déjà là : on joue sans attendre.
             try? await Task.sleep(nanoseconds: 1_200_000_000)
-            guard mine == turn, waiting, playing else { return }
+            guard stuck(), let t else { return }
             if let i = deck.currentItem, i.status == .readyToPlay, !i.loadedTimeRanges.isEmpty {
-                trace("sans attendre : \(t?.title ?? "")")
+                trace("sans attendre : \(t.title)")
                 deck.playImmediately(atRate: 1)
             }
-            try? await Task.sleep(nanoseconds: 6_500_000_000)
-            guard mine == turn, waiting, playing, let t, t.id == current?.id, !downloads.has(t.id) else { return }
+            // Le morceau est arrivé, mais le lecteur d'Apple ne démarre pas : on le lui redonne, depuis l'iPhone cette fois.
+            try? await Task.sleep(nanoseconds: 2_300_000_000)
+            guard stuck() else { return }
+            if isHere(t.id), deck.currentItem?.status != .readyToPlay, retried != queue.now?.key {
+                retried = queue.now?.key
+                trace("redonné : \(t.title)")
+                return start(at: time.position)
+            }
+            try? await Task.sleep(nanoseconds: 4_500_000_000)
+            guard stuck(), !downloads.has(t.id) else { return }
             // Trop long : le PC s'est endormi, ou a changé d'adresse.
             trace("trop long : \(t.title), \(deck.reasonForWaitingToPlay?.rawValue ?? ""), tampon \(deck.currentItem?.loadedTimeRanges.count ?? -1), prêt \(deck.currentItem?.status.rawValue ?? -1)")
             if await link.find() {
-                if mine == turn, waiting { start(at: time.position) }
+                if stuck() { start(at: time.position) }
             } else if mine == turn { lost() }
         }
     }
