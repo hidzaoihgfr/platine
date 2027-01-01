@@ -45,6 +45,8 @@ final class Player: NSObject, ObservableObject {
     private var last = 0.0
     private var counted = false
     private var failures = 0
+    /// Le morceau qui a déjà eu sa deuxième chance.
+    private var retried: Int?
     private var savedAt = 0.0
     private var saving: Task<Void, Never>?
     private var art: (name: String, image: UIImage)?
@@ -269,6 +271,11 @@ final class Player: NSObject, ObservableObject {
                 return
             }
             guard mine == turn else { return }
+            // Le PC est bien là : la coupure était passagère, ou son adresse a changé. Une deuxième chance, au même endroit.
+            if retried != queue.now?.key {
+                retried = queue.now?.key
+                return start(at: time.position)
+            }
         }
         failures += 1
         let isLast = queue.at + 1 >= queue.entries.count
@@ -322,6 +329,7 @@ final class Player: NSObject, ObservableObject {
         last = s
         if step > 0 && step < 2 { heard += step }
         if heard > 1 { failures = 0 }
+        if heard > 20 { retried = nil }
         time.position = s
         if time.duration <= 0, first.item.duration.seconds.isFinite { time.duration = first.item.duration.seconds }
         countPlay(ended: false)

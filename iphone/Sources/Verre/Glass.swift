@@ -20,12 +20,19 @@ extension LinearGradient {
     static let rim = LinearGradient(stops: [.init(color: .white.opacity(0.58), location: 0), .init(color: .white.opacity(0.07), location: 0.38), .init(color: .white.opacity(0.06), location: 0.66), .init(color: .white.opacity(0.28), location: 1)], startPoint: UnitPoint(x: 0.2, y: 0), endPoint: UnitPoint(x: 0.8, y: 1))
 }
 
+#if DEBUG
+/// Les essais regardent aussi l'allure d'avant iOS 26.
+private let old = CommandLine.arguments.contains("--ancien")
+#else
+private let old = false
+#endif
+
 private struct Glass<S: InsettableShape>: ViewModifier {
     let shape: S
     let floating: Bool
 
     func body(content: Content) -> some View {
-        if floating, #available(iOS 26, *) {
+        if floating, !old, #available(iOS 26, *) {
             // Le vrai verre d'Apple, assombri, pour ce qui passe devant autre chose.
             content
                 .glassEffect(.regular.tint(Color.ink.opacity(0.55)), in: shape)

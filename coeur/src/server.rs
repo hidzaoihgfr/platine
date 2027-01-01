@@ -11,7 +11,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{net::Ipv4Addr, sync::Arc};
+use std::{net::Ipv4Addr, sync::Arc, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::io::ReaderStream;
 use tower_http::compression::{predicate::{NotForContentType, Predicate, SizeAbove}, CompressionLayer};
@@ -40,8 +40,14 @@ impl Drop for Server {
 }
 
 pub fn start(core: &Arc<Core>, wanted: u16) -> Res<Server> {
-    // Un autre programme tient peut-être ce port : les suivants feront l'affaire.
-    let listener = (0..10).find_map(|i| std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, wanted.checked_add(i)?)).ok()).ok_or("Aucun port n'est libre pour l'iPhone sur ce PC.")?;
+    let take = |port| std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).ok();
+    // La même porte que la dernière fois, quitte à attendre un instant que le Platine d'avant finisse de partir.
+    // Si un autre programme la tient, les suivantes feront l'affaire : l'iPhone les essaie aussi.
+    let again = (0..8).find_map(|i| {
+        std::thread::sleep(Duration::from_millis(if i == 0 { 0 } else { 100 }));
+        take(wanted)
+    });
+    let listener = again.or_else(|| (PORT..PORT + 10).find_map(take)).ok_or("Aucun port n'est libre pour l'iPhone sur ce PC.")?;
     listener.set_nonblocking(true)?;
     let port = listener.local_addr()?.port();
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name("iphone").enable_all().build()?;

@@ -13,7 +13,7 @@ use std::{
     fs,
     io::Read,
     path::Path,
-    sync::Arc,
+    sync::{Arc, Mutex, MutexGuard},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -90,12 +90,17 @@ fn put(music: &Path, kind: &str, title: &str) {
     f.save_to_path(&to, WriteOptions::default()).unwrap();
 }
 
+/// Chacun son tour : il n'y a qu'une porte par PC.
+static TURN: Mutex<()> = Mutex::new(());
+
 struct Pc {
     tmp: tempfile::TempDir,
     core: Arc<Core>,
+    _turn: MutexGuard<'static, ()>,
 }
 impl Pc {
     fn new() -> Self {
+        let turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = tempfile::tempdir().unwrap();
         let music = tmp.path().join("Ma musique");
         fs::create_dir(&music).unwrap();
@@ -103,7 +108,7 @@ impl Pc {
             put(&music, kind, title);
         }
         let core = Core::open(&tmp.path().join("données")).unwrap();
-        let pc = Self { tmp, core };
+        let pc = Self { tmp, core, _turn: turn };
         pc.call("add_folder", json!({ "path": music }));
         pc.wait();
         pc
@@ -297,6 +302,31 @@ fn survives_a_restart() {
     let third = Core::open(&pc.tmp.path().join("données")).unwrap();
     third.resume_phones().unwrap();
     assert!(!third.serves_phones());
+}
+
+#[test]
+fn another_program_at_the_door() {
+    let pc = Pc::new();
+    let p = pc.phone();
+    let door = pc.call("phone", json!({}))["port"].as_u64().unwrap() as u16;
+    pc.core.stop_phones();
+    // Il part de lui-même peu après : Platine attend, et retrouve sa place.
+    let taken = std::net::TcpListener::bind(("0.0.0.0", door)).unwrap();
+    let leaves = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(250));
+        drop(taken);
+    });
+    pc.core.resume_phones().unwrap();
+    leaves.join().unwrap();
+    assert_eq!(pc.call("phone", json!({}))["port"], door);
+    assert_eq!(p.get("/bibliotheque", &[]).status, 200);
+    // Il reste : Platine prend une porte voisine, que l'iPhone essaiera aussi.
+    pc.core.stop_phones();
+    let _taken = std::net::TcpListener::bind(("0.0.0.0", door)).unwrap();
+    pc.core.resume_phones().unwrap();
+    let next = pc.call("phone", json!({}))["port"].as_u64().unwrap() as u16;
+    assert!(next != door && (4533..4543).contains(&next), "{next}");
+    assert_eq!(pc.link()["p"], next.to_string());
 }
 
 #[test]

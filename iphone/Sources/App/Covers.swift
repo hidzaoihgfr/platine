@@ -82,9 +82,12 @@ final class Covers: ObservableObject {
     /// Met les deux tailles d'une pochette à l'abri, avec les morceaux téléchargés.
     func keep(_ name: String) async {
         for small in [true, false] {
-            let f = file(name, small), to = Covers.kept.appendingPathComponent(f)
-            guard !FileManager.default.fileExists(atPath: to.path), await image(name, small: small) != nil else { continue }
-            try? FileManager.default.copyItem(at: Covers.cache.appendingPathComponent(f), to: to)
+            let f = file(name, small), from = Covers.cache.appendingPathComponent(f), to = Covers.kept.appendingPathComponent(f)
+            if FileManager.default.fileExists(atPath: to.path) { continue }
+            // Encore en mémoire, mais plus sur le disque : iOS a fait de la place. On la redemande.
+            if !FileManager.default.fileExists(atPath: from.path) { memory.removeObject(forKey: f as NSString) }
+            guard await image(name, small: small) != nil else { continue }
+            try? FileManager.default.copyItem(at: from, to: to)
         }
     }
     /// Ne garde à l'abri que celles-ci.

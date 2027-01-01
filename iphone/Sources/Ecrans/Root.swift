@@ -10,13 +10,12 @@ struct Root: View {
             if link.pc == nil {
                 Welcome().transition(.opacity)
             } else {
-                // Chaque onglet reste où on l'a laissé.
-                ForEach(Nav.Tab.allCases, id: \.self) { t in
-                    Stack(tab: t)
-                        .opacity(nav.tab == t ? 1 : 0)
-                        .allowsHitTesting(nav.tab == t)
-                        .accessibilityHidden(nav.tab != t || nav.playerOpen)
+                // Chaque onglet reste où on l'a laissé. Leur barre est la nôtre, plus bas.
+                TabView(selection: $nav.tab) {
+                    ForEach(Nav.Tab.allCases, id: \.self) { t in Stack(tab: t).toolbar(.hidden, for: .tabBar).tag(t) }
                 }
+                .ignoresSafeArea(.keyboard)
+                .accessibilityHidden(nav.playerOpen)
                 Bars().accessibilityHidden(nav.playerOpen)
                 if nav.playerOpen, player.current != nil {
                     PlayerScreen().transition(.move(edge: .bottom)).zIndex(2)
@@ -50,7 +49,7 @@ private struct Stack: View {
                 case .pc: PcScreen()
                 }
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .toolbar(.hidden, for: .navigationBar, .tabBar)
             .navigationDestination(for: Nav.Page.self) { p in
                 Group {
                     switch p {
@@ -62,6 +61,7 @@ private struct Stack: View {
                 }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarBackground(.hidden, for: .navigationBar)
+                .toolbar(.hidden, for: .tabBar)
             }
         }
     }

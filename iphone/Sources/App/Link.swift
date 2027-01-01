@@ -86,9 +86,9 @@ final class Link: ObservableObject {
     }
 
     /// Le premier qui répond, et qui est bien le bon.
-    private nonisolated static func first(_ hosts: [String], _ port: Int, id: String?, wait: TimeInterval) async -> Found? {
+    private nonisolated static func first(_ hosts: [String], _ ports: [Int], id: String?, wait: TimeInterval) async -> Found? {
         await withTaskGroup(of: Found?.self) { group in
-            for h in hosts { group.addTask { try? await greet(h, port, wait: wait) } }
+            for h in hosts { for p in ports { group.addTask { try? await greet(h, p, wait: wait) } } }
             for await r in group {
                 if let r, id == nil || r.hello.platine == id {
                     group.cancelAll()
@@ -104,7 +104,7 @@ final class Link: ObservableObject {
         for mine in addresses() {
             let all = [mine] + neighbours(mine)
             for from in stride(from: 0, to: all.count, by: 64) {
-                if let f = await first(Array(all[from..<min(from + 64, all.count)]), port, id: id, wait: 1.5) { return f }
+                if let f = await first(Array(all[from..<min(from + 64, all.count)]), [port], id: id, wait: 1.5) { return f }
             }
         }
         return nil
@@ -129,22 +129,39 @@ final class Link: ObservableObject {
     }
 
     /// Cherche le PC là où il était, puis dans toute la maison. Une seule recherche à la fois.
+    /// `near` : un coup d'œil discret, seulement là où il était.
     @discardableResult
-    func find() async -> Bool {
-        if let search { return await search.value }
-        let job = Task { await look() }
+    func find(near: Bool = false, joined: Bool = false) async -> Bool {
+        if let search {
+            let found = await search.value
+            // Celle-ci avait commencé avant qu'on la demande : le PC est peut-être revenu depuis.
+            return found || near || joined ? found : await find(joined: true)
+        }
+        let job = Task { () -> Bool in
+            let found = await look(near: near)
+            search = nil
+            return found
+        }
         search = job
-        let found = await job.value
-        search = nil
-        return found
+        return await job.value
     }
 
-    private func look() async -> Bool {
+    private func look(near: Bool) async -> Bool {
         guard let pc, key != nil, state != .stranger else { return false }
-        if state != .connected { state = .searching }
-        var found = await Link.first(pc.hosts, pc.port, id: pc.id, wait: 3)
-        // La box lui a peut-être donné une autre adresse.
-        if found == nil { found = await Link.everywhere(pc.port, id: pc.id) }
+        // Sans Wi-Fi, il n'y a pas de maison où chercher.
+        guard !Link.addresses().isEmpty else {
+            base = nil
+            state = .away
+            return false
+        }
+        if !near, state != .connected { state = .searching }
+        var found = await Link.first(pc.hosts, [pc.port], id: pc.id, wait: near ? 2 : 3)
+        if !near {
+            // Un autre programme lui a peut-être pris sa porte : il essaie alors les suivantes.
+            if found == nil { found = await Link.first(pc.hosts, Array(4533...4542), id: pc.id, wait: 1.5) }
+            // Ou la box lui a donné une autre adresse.
+            if found == nil { found = await Link.everywhere(pc.port, id: pc.id) }
+        }
         guard self.pc?.id == pc.id else { return false }
         guard let found else {
             base = nil
@@ -162,6 +179,7 @@ final class Link: ObservableObject {
         seen = Date()
         if var p = pc, let host = f.url.host {
             p.hosts = [host] + p.hosts.filter { $0 != host }.prefix(5)
+            p.port = f.url.port ?? p.port
             p.name = f.hello.name
             if p != pc {
                 pc = p
@@ -181,7 +199,7 @@ final class Link: ObservableObject {
         let end = Date().addingTimeInterval(25)
         var found: Found?
         repeat {
-            if let i { found = await Link.first(i.hosts, port, id: i.pc, wait: 3) }
+            if let i { found = await Link.first(i.hosts, [port], id: i.pc, wait: 3) }
             if found == nil { found = await Link.everywhere(port, id: i?.pc) }
             if found == nil { try await Task.sleep(nanoseconds: 800_000_000) }
         } while found == nil && Date() < end

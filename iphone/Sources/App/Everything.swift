@@ -50,7 +50,7 @@ final class Everything {
     let downloads: Downloads
     let player: Player
     private var timer: Timer?
-    private var lastSearch = Date.distantPast
+    private var ticks = 0
 
     private init() {
         #if DEBUG
@@ -98,15 +98,18 @@ final class Everything {
         timer?.invalidate()
         timer = nil
         guard on, opened, link.pc != nil else { return }
-        Task { await look() }
-        timer = .scheduledTimer(withTimeInterval: 20, repeats: true) { _ in Task { @MainActor in await Everything.shared.look() } }
+        ticks = 0
+        Task { if link.state == .connected { await store.sync() } else { await link.find() } }
+        timer = .scheduledTimer(withTimeInterval: 5, repeats: true) { _ in Task { @MainActor in await Everything.shared.look() } }
     }
     private func look() async {
-        if link.state == .connected { return await store.sync() }
-        // Chercher partout fatigue la batterie : pas plus d'une fois par minute.
-        guard link.state == .away, Date().timeIntervalSince(lastSearch) > 55 else { return }
-        lastSearch = Date()
-        await link.find()
+        ticks += 1
+        switch link.state {
+        case .connected: if ticks % 4 == 0 { await store.sync() }
+        // Un coup d'œil là où il était ne coûte rien. Dans toute la maison, une fois par minute suffit.
+        case .away: await link.find(near: ticks % 12 != 0)
+        case .searching, .stranger: break
+        }
     }
 
     /// Se relie à un PC, puis va chercher sa musique.

@@ -22,7 +22,9 @@ final class ParcoursTests: XCTestCase {
             done.fulfill()
         }.resume()
         wait(for: [done], timeout: 15)
-        return try XCTUnwrap(out, "le PC ne répond pas")["ok"]
+        let answer = try XCTUnwrap(out, "le PC ne répond pas")
+        XCTAssertNil(answer["error"], "\(name) : \(answer)")
+        return answer["ok"]
     }
     private func invitation() throws -> [String: Any] {
         try pc("phone_invite")
@@ -157,10 +159,13 @@ final class ParcoursTests: XCTestCase {
         photo("9-hors-ligne")
 
         // Le PC revient : l'iPhone le retrouve seul.
-        try pc("phone_open")
         tap("Connexion")
-        tap("Chercher mon PC")
+        until("l'iPhone sait que le PC est parti") { self.any("état").label.contains("répond pas") }
+        try pc("phone_open")
+        print("MESURE|le PC rouvre : \(((try? pc("phone")) as? [String: Any])?["port"] ?? "?")")
+        let back = Date()
         see(button("Actualiser ma musique"), 30)
+        print("MESURE|PC retrouvé en \(String(format: "%.1f", Date().timeIntervalSince(back))) s, sans rien toucher")
 
         // Fermée puis rouverte, l'appli se retrouve comme on l'a laissée.
         app.terminate()
@@ -173,7 +178,8 @@ final class ParcoursTests: XCTestCase {
 
     /// Le QR code lu par l'appareil photo de l'iPhone ouvre l'appli, qui se relie toute seule.
     func testLinkFromTheCamera() throws {
-        app.launchArguments = ["--neuf"]
+        // Et avec le verre d'avant iOS 26.
+        app.launchArguments = ["--neuf", "--ancien"]
         app.launch()
         see(app.staticTexts["Retrouve la musique de ton PC"])
         let link = try XCTUnwrap(try invitation()["link"] as? String)
@@ -182,11 +188,23 @@ final class ParcoursTests: XCTestCase {
         if allow.waitForExistence(timeout: 3) { allow.tap() }
         see(button("Album Marée haute, Nora Velin"), 30)
 
+        usleep(900_000)
+        photo("11-ancien-verre")
         // FLAC, Vorbis, Opus et MP3, l'un après l'autre.
         button("Album Porte du sud, Les Arcades").tap()
         tap("Tout lire")
         until("la lecture") { self.playing == "Midi aux arcades" && self.isPlaying }
         listen(to: ["Midi aux arcades", "Ocre", "La place vide", "Brique après brique"])
+        any("petit lecteur").tap()
+        see(app.buttons["lire grand"])
+        usleep(1_500_000)
+        photo("12-lecture")
+        any("à suivre").tap()
+        see(app.staticTexts["À suivre"])
+        usleep(900_000)
+        photo("13-file")
+        tap("Fermer")
+        tap("Fermer le lecteur")
         app.navigationBars.buttons.firstMatch.tap()
 
         // Une playlist créée ici apparaît sur le PC.
