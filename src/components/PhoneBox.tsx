@@ -44,6 +44,8 @@ export function PhoneBox({ phones, act }: { phones: Phones; act: Act }) {
     setBusy(false);
   };
   const i = phones.invitation;
+  // Un iPhone connecté à l'instant prouve que Windows laisse entrer, quoi qu'en disent ses règles.
+  const shut = phones.allowed === false && !phones.devices.some((d) => phones.now - d.seen < 90_000);
   return (
     <section className="glass box phone" aria-label="Connecter un iPhone">
       {i ? (
@@ -73,7 +75,7 @@ export function PhoneBox({ phones, act }: { phones: Phones; act: Act }) {
           <p className="muted">Écoute ta musique sur ton iPhone : chez toi, ou téléchargée pour l’emporter. Rien ne passe par internet.</p>
         )}
         {i && !phones.online && <p className="warn">Ce PC n’est relié à aucun réseau.</p>}
-        {phones.allowed === false && (
+        {shut && (
           <div className="warn-box" role="alert">
             <p>Windows n’a pas encore autorisé Platine à parler à ton iPhone. Accepte dans sa fenêtre, ou ici.</p>
             <Button disabled={busy} onClick={() => void wait(act("phone_allow"))}>
