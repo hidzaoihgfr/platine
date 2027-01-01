@@ -98,7 +98,7 @@ final class ParcoursTests: XCTestCase {
         // Un album s'enchaîne tout seul : MP3, FLAC, puis Vorbis, que l'iPhone ne sait pas lire sans aide.
         album.tap()
         see(button("Tout lire"))
-        until("la pochette") { usleep(600_000); return true }
+        until("la pochette et sa lueur") { usleep(2_500_000); return true }
         photo("4-album")
         button("Tout lire").tap()
         until("la lecture") { self.playing == "Premier rivage" && self.isPlaying }

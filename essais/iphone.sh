@@ -19,7 +19,7 @@ fi
 TEST_RUNNER_BANC=http://127.0.0.1:4990 TEST_RUNNER_PHOTOS="$PWD/photos" \
   xcodebuild test-without-building -project iphone/Platine.xcodeproj -scheme Platine -destination "id=$IPHONE" -derivedDataPath iphone/build -only-testing:"$1" > "essais-$1.txt" 2>&1
 code=$?
-grep -E "MESURE|error:|Test Case.*(failed|passed)|Executed|^ÉCRAN|^ |^	" "essais-$1.txt" | cut -c1-400 | head -200
+grep -vE "^ +t = |^ +nn " "essais-$1.txt" | grep -E "MESURE|error:|Test Case.*(failed|passed)|Executed|ÉCRAN|^ .*(label|identifier)" | cut -c1-300 | head -220
 [ $code = 0 ] || tail -20 "essais-$1.txt"
 # Les photos, glissées dans le journal : on les voit sans rien télécharger.
 for f in photos/*.png; do

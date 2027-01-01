@@ -55,7 +55,6 @@ struct PlayerScreen: View {
         )
         .sheet(isPresented: $nav.queueOpen) { QueueSheet().foregroundStyle(.white) }
         .accessibilityAction(.escape) { close() }
-        .accessibilityIdentifier("grand lecteur")
     }
 
     private func close() { withAnimation(.spring(response: 0.4, dampingFraction: 0.9)) { nav.playerOpen = false } }

@@ -53,16 +53,18 @@ final class Covers: ObservableObject {
     func glow(_ name: String) async -> UIImage? {
         let key = name + "-lueur" as NSString
         if let i = memory.object(forKey: key) { return i }
-        guard let small = await image(name, small: true)?.cgImage else { return nil }
-        let i = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-            let c = CIImage(cgImage: small)
-            let soft = c.clampedToExtent()
-                .applyingGaussianBlur(sigma: Double(small.width) * 0.16)
-                .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.35])
-            return Covers.painter.createCGImage(soft, from: c.extent).map { UIImage(cgImage: $0) }
-        }.value
+        guard let small = await image(name, small: true) else { return nil }
+        let i = await Task.detached(priority: .userInitiated) { Covers.soften(small) }.value
         if let i { memory.setObject(i, forKey: key, cost: 70_000) }
         return i
+    }
+
+    nonisolated static func soften(_ i: UIImage) -> UIImage? {
+        guard let c = CIImage(image: i) else { return nil }
+        let soft = c.clampedToExtent()
+            .applyingGaussianBlur(sigma: c.extent.width * 0.16)
+            .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.35])
+        return painter.createCGImage(soft, from: c.extent).map { UIImage(cgImage: $0) }
     }
 
     private nonisolated static let session: URLSession = {

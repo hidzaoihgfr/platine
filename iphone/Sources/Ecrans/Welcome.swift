@@ -45,7 +45,7 @@ struct Desk: View {
                     .overlay { Circle().fill(LinearGradient.pearl).frame(width: h * 0.22).overlay(Image(systemName: "play.fill").font(.system(size: h * 0.085)).foregroundStyle(Color.ink).offset(x: h * 0.008)).shadow(color: .white.opacity(0.25), radius: 16) }
                     .offset(x: h * 0.89, y: h * 0.13)
             }
-            .frame(width: w, height: h)
+            .frame(width: w, height: h, alignment: .topLeading)
             .frame(maxWidth: .infinity)
         }
         .accessibilityHidden(true)

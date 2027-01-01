@@ -47,10 +47,11 @@ jobs:
       - name: Compiler l'appli, et le serveur du PC
         id: compiler
         run: |
-          cargo build -p coeur --examples --locked > cargo.txt 2>&1 &
+          (cargo build -p coeur --examples --locked > cargo.txt 2>&1; echo "serveur : $SECONDS s") &
           cd iphone
           set -o pipefail
           xcodebuild build-for-testing -project Platine.xcodeproj -scheme Platine -destination "id=$IPHONE" -derivedDataPath build > compile.txt 2>&1 || (grep -E "error:|warning: unre" compile.txt | sort -u | head -80; tail -5 compile.txt; exit 1)
+          echo "appli : $SECONDS s"
           wait
           tail -1 ../cargo.txt
       - name: La logique
