@@ -71,7 +71,7 @@ impl Core {
         scan::start(self);
     }
 
-    /// La même chose, mais pas plus d'une fois par minute.
+    /// La même chose, mais pas plus d'une fois toutes les dix minutes : le disque a le droit de dormir.
     fn refresh_if_old(self: &Arc<Self>) {
         if self.scan.is_old() {
             self.refresh();

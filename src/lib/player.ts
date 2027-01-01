@@ -304,7 +304,9 @@ function tellBrowser(to: MediaSession, t: Track | null, playing: boolean, time: 
     .then((r) => r.blob())
     .then((b) => {
       if (told !== t.id) return;
-      if (art) URL.revokeObjectURL(art);
+      // Le navigateur lit peut-être encore la précédente : elle s'en va un peu plus tard.
+      const old = art;
+      if (old) setTimeout(() => URL.revokeObjectURL(old), 10_000);
       show([{ src: (art = URL.createObjectURL(b)), sizes: "800x800", type: "image/jpeg" }]);
     })
     .catch(() => {});

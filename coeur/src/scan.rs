@@ -69,7 +69,7 @@ impl Scan {
     }
     pub fn is_old(&self) -> bool {
         let s = self.state.lock();
-        !s.running && s.ended.is_none_or(|t| t.elapsed() > Duration::from_secs(60))
+        !s.running && s.ended.is_none_or(|t| t.elapsed() > Duration::from_secs(10 * 60))
     }
     /// Un parcours en cours ne sait pas ce qui vient de changer : il recommencera.
     pub fn redo(&self) {

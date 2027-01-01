@@ -58,6 +58,19 @@ final class ParcoursTests: XCTestCase {
     private var playing: String { any("petit lecteur").label.replacingOccurrences(of: "Lecture en cours : ", with: "") }
     private var isPlaying: Bool { app.buttons["lire"].firstMatch.label == "Pause" }
 
+    /// Écoute un album jusqu'au bout : chaque morceau passe, dans l'ordre, puis la file revient au début et attend.
+    private func listen(to titles: [String]) {
+        var heard: [String] = []
+        let start = Date()
+        until("l'album entier, puis le retour au début", 40) {
+            let t = self.playing
+            if heard.last != t { heard.append(t) }
+            return heard.count > titles.count && !self.isPlaying
+        }
+        XCTAssertEqual(heard, titles + [titles[0]])
+        print("MESURE|\(titles.count) morceaux de deux secondes en \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
+    }
+
     // MARK: Le parcours
 
     func testEverything() throws {
@@ -89,15 +102,7 @@ final class ParcoursTests: XCTestCase {
         photo("4-album")
         button("Tout lire").tap()
         until("la lecture") { self.playing == "Premier rivage" && self.isPlaying }
-        var heard: [String] = []
-        let start = Date()
-        until("les trois morceaux, puis le retour au début", 30) {
-            let t = self.playing
-            if heard.last != t { heard.append(t) }
-            return heard.count >= 4 && !self.isPlaying
-        }
-        XCTAssertEqual(heard, ["Premier rivage", "Sel et lumière", "Les bouées", "Premier rivage"])
-        print("MESURE|six secondes de musique en \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
+        listen(to: ["Premier rivage", "Sel et lumière", "Les bouées"])
 
         // Un long morceau, pour le grand lecteur.
         app.navigationBars.buttons.firstMatch.tap()
@@ -176,6 +181,13 @@ final class ParcoursTests: XCTestCase {
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
         if allow.waitForExistence(timeout: 3) { allow.tap() }
         see(button("Album Marée haute, Nora Velin"), 30)
+
+        // FLAC, Vorbis, Opus et MP3, l'un après l'autre.
+        button("Album Porte du sud, Les Arcades").tap()
+        tap("Tout lire")
+        until("la lecture") { self.playing == "Midi aux arcades" && self.isPlaying }
+        listen(to: ["Midi aux arcades", "Ocre", "La place vide", "Brique après brique"])
+        app.navigationBars.buttons.firstMatch.tap()
 
         // Une playlist créée ici apparaît sur le PC.
         tap("Playlists")
