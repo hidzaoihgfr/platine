@@ -279,6 +279,22 @@ fn survives_what_goes_wrong() {
 }
 
 #[test]
+fn one_refused_file_does_not_stop_the_others() {
+    let pc = Pc::new(&["Ocre", "Lierre", "Rosée"]);
+    let bad = format!("morceaux/{}-", pc.track("Lierre")["id"]);
+    pc.host.state().odd = Some(bad.clone());
+    pc.link();
+    pc.online(2);
+    assert!(pc.songs().iter().all(|n| !n.starts_with(&bad)) && pc.web()["error"].is_null());
+    // Tous refusés : ce n'est plus la faute d'un fichier, et cela se dit.
+    pc.call("web_forget", json!({}));
+    let all = Pc::new(&["Ocre", "Lierre", "Rosée", "Bouture"]);
+    all.host.state().odd = Some("morceaux/".into());
+    all.link();
+    all.until("le refus se voit", || all.web()["error"].as_str().is_some_and(|e| e.contains("InvalidRequest")));
+}
+
+#[test]
 fn waits_when_asked() {
     static BUSY: AtomicBool = AtomicBool::new(true);
     let pc = Pc::new(&["Ocre", "Lierre"]);

@@ -493,6 +493,9 @@ fn publish(core: &Core, space: &Space, urgent: bool) -> Result<(), Trouble> {
 fn send(core: &Core, turn: u64, space: &Space, items: &[Item], before: (u64, u64)) -> Result<(), Trouble> {
     let next = AtomicUsize::new(0);
     let trouble = Mutex::new(None);
+    /// Un morceau que l'hébergeur ne veut pas n'arrête pas les autres. Plusieurs de suite, si : il se passe autre chose.
+    const ODD: usize = 3;
+    let odd = AtomicUsize::new(0);
     std::thread::scope(|s| {
         for _ in 0..HANDS {
             s.spawn(|| loop {
@@ -513,9 +516,14 @@ fn send(core: &Core, turn: u64, space: &Space, items: &[Item], before: (u64, u64
                     drop(p);
                     publish(core, space, false)
                 });
-                if let Err(t) = done {
-                    *trouble.lock() = Some(if core.web.is(turn) { t } else { Trouble::Stopped });
-                    break;
+                match done {
+                    Ok(()) if i.track.is_some() => odd.store(0, Relaxed),
+                    Ok(()) => {}
+                    Err(Trouble::Other(_)) if core.web.is(turn) && odd.fetch_add(1, Relaxed) + 1 < ODD => drop(core.web.skipped.lock().insert(i.name.clone(), Instant::now())),
+                    Err(t) => {
+                        *trouble.lock() = Some(if core.web.is(turn) { t } else { Trouble::Stopped });
+                        break;
+                    }
                 }
             });
         }

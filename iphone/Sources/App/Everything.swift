@@ -121,7 +121,8 @@ final class Everything {
             if ticks % 12 == 0 { downloads.tidy() }
         // Un coup d'œil là où il était ne coûte rien. Chercher mieux, une fois par minute suffit, et moins encore si le web fait l'affaire.
         case .away:
-            await link.find(near: ticks % (link.source == .web ? 60 : 12) != 0)
+            let web = link.source == .web
+            if !web || ticks % 3 == 0 { await link.find(near: ticks % (web ? 60 : 12) != 0) }
             if ticks % 12 == 0, link.source == .web {
                 await store.sync()
                 downloads.tidy()

@@ -32,4 +32,12 @@
 - iOS 16 au minimum. Le vrai verre d'Apple sert à partir d'iOS 26, seulement pour ce qui flotte.
 - Il n'y a pas de Mac : tout se compile et s'essaie sur GitHub (`.github/workflows/iphone.yml`), avec des photos dans le journal. Un message d'envoi qui contient « [mesure] » ne fait que chronométrer la lecture. Les Mac récents y manquent souvent : les essais passent sur `macos-26-intel`. Ces machines sont débordées : lire les lignes `MACHINE` du journal avant d'accuser l'appli d'être lente.
 - Le fichier d'un passage déjà réussi se met en ligne sans rien refaire : `gh workflow run iphone.yml -f passage=<numéro>`. Là aussi, seulement quand on le demande.
+- D'où vient un morceau : `Link.source` (le PC s'il est là, sa copie en ligne sinon). Ne jamais faire attendre le PC à quelqu'un qui est loin de chez lui.
 - L'appli n'est pas signée : la personne la signe avec son identifiant Apple gratuit, valable sept jours et renouvelé par l'outil du PC. L'identifiant `app.musique.iphone` ne change pas non plus.
+
+## La copie en ligne
+- `coeur/src/web/` : `mod.rs` (quoi envoyer, et dans quel ordre), `s3.rs` (ranger, effacer, signer), `b2.rs` (l'espace et les clés chez Backblaze). L'iPhone refait les signatures dans `iphone/Sources/Modele/Signed.swift` : mêmes exemples vérifiés des deux côtés.
+- Jamais plus que la place gratuite (`LIMIT`), et jamais toucher à un fichier dont le nom ne commence pas par `OURS`.
+- La clé de la personne reste sur son PC, fermée par Windows (`src-tauri/src/vault.rs`). Chaque iPhone a la sienne, qui ne sait que lire ; il la demande sur `/web`, chiffrée pour lui.
+- Les essais ont un faux hébergeur, qui refait chaque signature et refuse ce que le vrai refuserait : `coeur/examples/hebergeur.rs`.
+- Ce que l'iPhone change loin du PC attend son retour : rien ne s'écrit en ligne depuis l'iPhone.

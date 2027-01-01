@@ -48,6 +48,8 @@ pub struct State {
     pub down: bool,
     /// Place offerte, en octets.
     pub cap: Option<u64>,
+    /// Le début des noms qu'il refuse, sans raison.
+    pub odd: Option<String>,
     /// Le temps que met chaque fichier à arriver.
     pub slow: Duration,
     /// Sa montre, par rapport à celle de ce PC.
@@ -324,12 +326,15 @@ fn files(s: &mut State, method: &Method, path: &str, query: &str, host: &str, bo
     }
     s.log.push(format!("{method} {}", if name.is_empty() { "liste" } else { &name }));
     let version = format!("v{:04}", s.next());
-    let (size, cap) = (s.size(), s.cap);
+    let (size, cap, odd) = (s.size(), s.cap, s.odd.clone());
     let b = s.buckets.get_mut(bucket).expect("il vient d'être trouvé");
     match needs {
         "writeFiles" => {
             if length != Some(body.len()) {
                 return Err((400, "IncompleteBody", ""));
+            }
+            if odd.is_some_and(|o| name.starts_with(&o)) {
+                return Err((400, "InvalidRequest", "this name is not welcome here"));
             }
             if cap.is_some_and(|c| size + body.len() as u64 > c) {
                 return Err((403, "AccessDenied", "Cannot upload files, storage cap exceeded. See the Caps &amp; Alerts page to increase your cap."));

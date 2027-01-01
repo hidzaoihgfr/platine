@@ -81,9 +81,11 @@ final class Link: ObservableObject {
             let (online, cellular) = (path.status == .satisfied, path.usesInterfaceType(.cellular))
             Task { @MainActor in
                 guard let self else { return }
+                let back = online && !self.online
                 if self.online != online { self.online = online }
                 if self.cellular != cellular { self.cellular = cellular }
-                if news { await self.find() }
+                // Le réseau revient, mais pas le PC : la copie en ligne est de nouveau là.
+                if news, await !self.find(), back { self.onLeave() }
             }
         }
         monitor.start(queue: .main)
