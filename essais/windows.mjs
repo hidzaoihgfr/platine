@@ -26,7 +26,8 @@ let child, browser, page, ended = null, failed = 0;
 function launch(...args) {
   ended = null;
   child = spawn(exe, args, { stdio: "ignore" });
-  child.on("exit", (code) => (ended = code));
+  // Tué, un programme n'a pas de code de sortie, mais un signal.
+  child.on("exit", (code, signal) => (ended = code ?? signal));
 }
 async function start() {
   launch();
@@ -321,7 +322,7 @@ await test("démarrer avec Windows, sans fenêtre", async () => {
   if (run() !== `"${exe}" --discret`) throw new Error(run());
   photo("reglages");
   child.kill();
-  await until("fermé", async () => ended !== null || (await wait(100)));
+  await until("fermé", async () => ended !== null);
   await wait(1000);
   launch("--discret");
   await until("l'iPhone écoute", () => listens().then(() => true, (e) => e.message));
