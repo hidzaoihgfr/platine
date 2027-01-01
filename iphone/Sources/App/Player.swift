@@ -12,6 +12,26 @@ func trace(_ s: @autoclosure () -> String) {
     #endif
 }
 
+#if DEBUG
+/// Pendant les essais : dit quand l'écran se bloque, et si c'est toute la machine qui s'est arrêtée.
+func watchScreen() {
+    DispatchQueue(label: "veille", qos: .userInteractive).async {
+        while true {
+            let slept = Date()
+            Thread.sleep(forTimeInterval: 0.2)
+            let late = Date().timeIntervalSince(slept) - 0.2
+            if late > 0.5 { trace("machine arrêtée \(String(format: "%.1f", late)) s") }
+            let asked = Date(), answered = DispatchSemaphore(value: 0)
+            DispatchQueue.main.async { answered.signal() }
+            guard answered.wait(timeout: .now() + 0.7) == .timedOut else { continue }
+            trace("écran bloqué")
+            answered.wait()
+            trace("écran libre, après \(String(format: "%.1f", Date().timeIntervalSince(asked))) s")
+        }
+    }
+}
+#endif
+
 /// L'heure dans le morceau, à part : elle change quatre fois par seconde, et seule la barre a besoin de la suivre.
 @MainActor
 final class PlayTime: ObservableObject {
@@ -355,19 +375,33 @@ final class Player: NSObject, ObservableObject {
             // Le morceau est arrivé, mais le lecteur d'Apple ne démarre pas : on le lui redonne, depuis l'iPhone cette fois.
             try? await Task.sleep(nanoseconds: 2_300_000_000)
             guard stuck() else { return }
-            if isHere(t.id), deck.currentItem?.status != .readyToPlay, retried != queue.now?.key {
-                retried = queue.now?.key
-                trace("redonné : \(t.title)")
-                return start(at: time.position)
-            }
+            if isHere(t.id), !isLocal(t), again(t) { return }
             try? await Task.sleep(nanoseconds: 4_500_000_000)
-            guard stuck(), !downloads.has(t.id) else { return }
-            // Trop long : le PC s'est endormi, ou a changé d'adresse.
+            guard stuck() else { return }
             trace("trop long : \(t.title), \(deck.reasonForWaitingToPlay?.rawValue ?? ""), tampon \(deck.currentItem?.loadedTimeRanges.count ?? -1), prêt \(deck.currentItem?.status.rawValue ?? -1)")
+            if isLocal(t) {
+                _ = again(t)
+                return
+            }
+            // Le PC s'est endormi, ou a changé d'adresse.
             if await link.find() {
                 if stuck() { start(at: time.position) }
             } else if mine == turn { lost() }
         }
+    }
+
+    /// Le morceau posé se lit depuis l'iPhone : ni le Wi-Fi ni le PC ne le font attendre.
+    private func isLocal(_ t: Track) -> Bool {
+        downloads.has(t.id) || (deck.currentItem?.asset as? AVURLAsset)?.url.isFileURL == true
+    }
+
+    /// Redonne le morceau au lecteur d'Apple, s'il ne l'a toujours pas ouvert. Une seule fois.
+    private func again(_ t: Track) -> Bool {
+        guard deck.currentItem?.status != .readyToPlay, retried != queue.now?.key else { return false }
+        retried = queue.now?.key
+        trace("redonné : \(t.title)")
+        start(at: time.position)
+        return true
     }
 
     /// La musique devrait jouer, et la platine est à l'arrêt : personne ne l'a demandé.

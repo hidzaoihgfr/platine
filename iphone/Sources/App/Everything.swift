@@ -60,6 +60,7 @@ final class Everything {
             Secrets.write(nil)
             for k in UserDefaults.standard.dictionaryRepresentation().keys { UserDefaults.standard.removeObject(forKey: k) }
         }
+        watchScreen()
         #endif
         link = Link()
         store = Store(link: link, notices: notices)

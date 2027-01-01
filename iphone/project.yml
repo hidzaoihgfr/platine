@@ -79,3 +79,5 @@ schemes:
         PlatineUITests: [test]
     test:
       targets: [PlatineTests, PlatineUITests]
+      # Xcode filmerait tout l'essai : ces Mac n'ont pas la force de le faire sans ralentir l'iPhone simulé.
+      captureScreenshotsAutomatically: false

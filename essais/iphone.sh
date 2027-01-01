@@ -18,7 +18,9 @@ if [ "$1" != logique ]; then
   target/debug/examples/banc 4990 "$home/donnees" dist "$home/Musique" > /dev/null &
   # Entre l'iPhone et le PC, quelqu'un qui note ce qui passe.
   python3 essais/temoin.py 4600 4533 > temoin.txt 2>&1 &
-  trap 'kill %1 %2 2>/dev/null' EXIT
+  # Et quelqu'un qui note ce qui occupe le Mac.
+  python3 essais/temoin.py machine "$IPHONE" > machine.txt 2>&1 &
+  trap 'kill %1 %2 %3 2>/dev/null' EXIT
   sleep 1
   curl -s -d "{\"path\":\"$home/Musique\"}" http://127.0.0.1:4990/commande/add_folder
   echo
@@ -36,6 +38,8 @@ grep -vE "^ +t = |^ +nn " "essais-$1.txt" | grep -E "MESURE|VITESSE|error:|Test 
 if [ "$1" = parcours ]; then
   echo "--- Ce que le lecteur a vécu"
   xcrun simctl spawn "$IPHONE" log show --style compact --last 20m --predicate 'subsystem == "app.musique.iphone"' 2>/dev/null | sed -E 's/^[0-9-]+ ([0-9:.]+) .*lecteur\] /LECTEUR|\1 /' | grep "^LECTEUR" | cut -c1-260 | tail -400
+  sed 's/^/MACHINE|/' machine.txt | cut -c1-240 | tail -500
+  echo "MACHINE|sortie son : $(system_profiler SPAudioDataType | grep -cE 'Output Channels')"
 fi
 # Les photos, glissées dans le journal : on les voit sans rien télécharger.
 for f in photos/*.png; do
