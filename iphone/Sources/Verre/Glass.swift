@@ -4,7 +4,7 @@ import UIKit
 // Le verre de Pulse, sur la soie de GlassDesk. Tout est en noir et blanc : la couleur ne vient que des pochettes.
 
 extension Color {
-    static let night = Color("Fond")
+    static let night = Color(red: 0.024, green: 0.027, blue: 0.035)
     static let ink = Color(red: 0.039, green: 0.043, blue: 0.063)
     static let soft = Color(red: 0.725, green: 0.733, blue: 0.757)
     static let faint = Color(red: 0.604, green: 0.616, blue: 0.647)
