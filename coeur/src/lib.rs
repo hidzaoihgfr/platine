@@ -12,9 +12,11 @@ mod proof;
 mod scan;
 mod server;
 mod tags;
+mod web;
 
 pub use error::{Error, Res};
 pub use media::Reply;
+pub use web::Brake;
 
 use parking_lot::Mutex;
 use serde::de::DeserializeOwned;
@@ -30,6 +32,24 @@ pub struct Core {
     pictures: pictures::Pictures,
     scan: scan::Scan,
     phones: phone::Phones,
+    web: web::Web,
+    vault: Box<dyn Vault>,
+}
+
+/// Protège un secret avant qu'il soit écrit sur le disque. L'application prête le coffre de Windows.
+pub trait Vault: Send + Sync {
+    fn seal(&self, secret: &[u8]) -> Option<Vec<u8>>;
+    fn unseal(&self, sealed: &[u8]) -> Option<Vec<u8>>;
+}
+/// Sans coffre : seulement pour les essais.
+struct Open;
+impl Vault for Open {
+    fn seal(&self, secret: &[u8]) -> Option<Vec<u8>> {
+        Some(secret.into())
+    }
+    fn unseal(&self, sealed: &[u8]) -> Option<Vec<u8>> {
+        Some(sealed.into())
+    }
 }
 
 fn now() -> i64 {
@@ -43,10 +63,34 @@ fn arg<T: DeserializeOwned>(args: &Value, name: &str) -> Res<T> {
 impl Core {
     /// Ouvre la bibliothèque rangée dans ce dossier, ou en commence une.
     pub fn open(dir: &Path) -> Res<Arc<Self>> {
+        Self::open_with(dir, Box::new(Open))
+    }
+
+    pub fn open_with(dir: &Path, vault: Box<dyn Vault>) -> Res<Arc<Self>> {
         std::fs::create_dir_all(dir)?;
         let db = db::open(&dir.join("bibliotheque.db"))?;
         let phones = phone::Phones::load(&db)?;
-        Ok(Arc::new(Self { db: Mutex::new(db), pictures: pictures::Pictures::new(dir.join("pochettes"))?, scan: Default::default(), phones }))
+        let core = Arc::new(Self { db: Mutex::new(db), pictures: pictures::Pictures::new(dir.join("pochettes"))?, scan: Default::default(), phones, web: Default::default(), vault });
+        web::load(&core)?;
+        Ok(core)
+    }
+
+    /// Reprend l'envoi de la musique en ligne, si la personne l'a voulu. `brake` : ce qui doit le faire patienter.
+    pub fn resume_web(self: &Arc<Self>, brake: Brake) {
+        self.web.set_brake(brake);
+        web::resume(self);
+    }
+    /// Pour les essais : un autre hébergeur que le vrai, et la place qu'il offre, en octets.
+    pub fn use_host(&self, url: &str, room: u64) {
+        self.web.use_host(url, room);
+    }
+    /// Vrai si de la musique part en ligne en ce moment : le PC ne doit pas s'endormir.
+    pub fn is_sending(&self) -> bool {
+        web::is_sending(self)
+    }
+    /// Vrai si Platine a de quoi faire sans sa fenêtre : servir des iPhone, ou tenir la copie en ligne à jour.
+    pub fn stays(&self) -> bool {
+        self.serves_phones() || web::is_on(self)
     }
 
     /// Rouvre la porte aux iPhone déjà autorisés, si elle était ouverte.
@@ -81,6 +125,10 @@ impl Core {
     /// Tout ce que l'écran peut demander, par son nom.
     pub fn call(self: &Arc<Self>, name: &str, args: &Value) -> Res<Value> {
         let done = |()| Value::Null;
+        // Ce qui change se retrouvera en ligne.
+        if name.starts_with("set_") || name.ends_with("_playlist") || name == "count_play" {
+            self.web.touch();
+        }
         Ok(match name {
             "library" => serde_json::to_value(library::read(self)?)?,
             "scan_status" => serde_json::to_value(self.scan.status())?,
@@ -102,6 +150,10 @@ impl Core {
             "phone_invite" => done(phone::invite(self)?),
             "phone_cancel" => done(phone::cancel(self)),
             "phone_forget" => done(phone::forget(self, &arg::<String>(args, "id")?)?),
+            "web" => web::status(self)?,
+            "web_link" => done(web::link(self, &arg::<String>(args, "id")?, &arg::<String>(args, "secret")?)?),
+            "web_pause" => done(web::pause(self, arg(args, "on")?)?),
+            "web_forget" => json!(web::forget(self)?),
             "is_there" => json!(self.path_of(arg(args, "id")?)?.is_file()),
             _ => return Err(Error(format!("Demande inconnue : « {name} »."))),
         })

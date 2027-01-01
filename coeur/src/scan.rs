@@ -64,6 +64,9 @@ impl Scan {
         let s = self.state.lock();
         Status { running: s.running, listing: self.listing.load(Relaxed), done: self.done.load(Relaxed), total: self.total.load(Relaxed), changes: self.changes.load(Relaxed), error: s.error.clone() }
     }
+    pub fn changes(&self) -> u64 {
+        self.changes.load(Relaxed)
+    }
     pub fn changed(&self) {
         self.changes.fetch_add(1, Relaxed);
     }

@@ -3,7 +3,7 @@ use crate::{
     error::Res,
     library, now,
     proof::{self, Key},
-    server, Core, Error,
+    server, web, Core, Error,
 };
 use parking_lot::Mutex;
 use rusqlite::{params, Connection};
@@ -131,7 +131,8 @@ pub fn cancel(core: &Core) {
     *core.phones.invitation.lock() = None;
 }
 
-pub fn forget(core: &Core, id: &str) -> Res<()> {
+pub fn forget(core: &Arc<Core>, id: &str) -> Res<()> {
+    web::revoke(core, id)?;
     core.phones.devices.lock().remove(id);
     core.db.lock().execute("DELETE FROM devices WHERE id = ?", [id])?;
     Ok(())

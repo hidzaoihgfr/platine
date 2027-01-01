@@ -1,6 +1,7 @@
 //! Le banc d'essai : le vrai cœur et le vrai écran, mais dans un navigateur ordinaire, que les essais pilotent.
 //! Il ne fait pas partie de l'application.
 //! Usage : banc <port> <dossier des données> <dossier de l'écran> [dossier proposé par « Choisir un dossier »]
+//! Avec HEBERGEUR=<adresse>, la musique en ligne va chez ce faux hébergeur (voir `hebergeur.rs`).
 use coeur::Core;
 use serde_json::{json, Value};
 use std::{
@@ -21,7 +22,11 @@ fn main() {
     let [port, data, screen, ..] = args.as_slice() else { panic!("usage : banc <port> <données> <écran> [dossier]") };
     let (screen, pick) = (Arc::new(screen.clone()), Arc::new(args.get(3).cloned()));
     let core = Core::open(Path::new(data)).unwrap();
+    if let Ok(host) = std::env::var("HEBERGEUR") {
+        core.use_host(&host, 9_800_000_000);
+    }
     core.resume_phones().unwrap();
+    core.resume_web(Box::new(|| None));
     // Les mêmes interdits que dans l'application, à ceci près que la musique arrive ici par la même adresse.
     let conf: Value = serde_json::from_str(&fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../src-tauri/tauri.conf.json")).unwrap_or_default()).unwrap_or_default();
     let policy = Arc::new(conf["app"]["security"]["csp"].as_str().unwrap_or("default-src 'self'").replace("musique:", "'self'"));
@@ -57,7 +62,7 @@ fn answer(mut r: Request, core: &Arc<Core>, screen: &str, pick: Option<&str>, po
             }),
             "set_startup" => Ok(json!(STARTUP.store(args["on"] == true, Relaxed))),
             "phone_allow" => Ok(json!(ALLOWED.store(true, Relaxed))),
-            "phone_help" => Ok(Value::Null),
+            "phone_help" | "web_open" => Ok(Value::Null),
             _ => core.call(name, &args),
         };
         let body = match result {

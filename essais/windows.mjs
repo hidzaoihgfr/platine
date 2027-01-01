@@ -22,6 +22,11 @@ mkdirSync(results, { recursive: true });
 rmSync(data, { recursive: true, force: true });
 if (spawnSync(join("target", "debug", "examples", "musique.exe"), [music], { stdio: "inherit" }).status) process.exit(2);
 
+// Le faux Backblaze, pour la musique en ligne.
+process.env.PLATINE_HEBERGEUR = "http://127.0.0.1:4950";
+const host = spawn(join("target", "debug", "examples", "hebergeur.exe"), ["4950"], { stdio: "ignore" });
+const hosted = async () => (await fetch(process.env.PLATINE_HEBERGEUR + "/essai/etat", { method: "POST" })).json();
+
 let child, browser, page, ended = null, failed = 0;
 function launch(...args) {
   ended = null;
@@ -299,6 +304,21 @@ await test("relier un iPhone, malgré un refus du pare-feu", async () => {
   await page.waitForSelector("text=Connecté maintenant");
   return `${await listens()}, ${decodeURIComponent(link.get("n"))}`;
 });
+await test("mettre sa musique en ligne", async () => {
+  const box = page.locator('section[aria-label="Écouter hors de chez toi"]');
+  await box.locator("text=Commencer").click();
+  await box.getByLabel("keyID").fill("0035a1b2c3d4e5f0000000001");
+  await box.getByLabel("applicationKey").fill("K003essaiEssaiEssaiEssaiEssaiEs");
+  await box.locator("button[type=submit]").click();
+  await box.locator("text=21 titres en ligne").waitFor({ timeout: 30000 });
+  photo("web");
+  const there = (await hosted()).names.filter((n) => n.startsWith("morceaux/")).length;
+  if (there !== 21) throw new Error(there + " morceaux chez l'hébergeur");
+  // La clé est dans la bibliothèque, mais fermée par Windows.
+  const kept = ["bibliotheque.db", "bibliotheque.db-wal"].map((f) => join(data, f)).filter(existsSync).map((f) => readFileSync(f));
+  const hex = Buffer.from("K003essai").toString("hex");
+  if (kept.some((b) => b.includes("K003essai") || b.includes(hex))) throw new Error("la clé est lisible sur le disque");
+});
 await test("fermer la fenêtre n'arrête pas l'iPhone", async () => {
   await page.click('role=button[name="Fermer"]');
   await until("la fenêtre est partie", async () => ps("@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count") === "0");
@@ -333,11 +353,16 @@ await test("démarrer avec Windows, sans fenêtre", async () => {
   if (ps("@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count") !== "0") throw new Error("une fenêtre s'est ouverte");
   spawn(exe, [], { stdio: "ignore" });
   await seize();
+  // Windows a rouvert le coffre : la musique en ligne se tient encore à jour.
+  await until("le coffre se rouvre", async () => { const w = await core("web"); return (w.on && w.done === 21 && !w.error) || w; });
   await page.click('nav >> role=button[name="Réglages"]');
   await page.click("text=Démarrer Platine avec Windows");
   await until("le réglage est retiré", async () => run() === "" || run());
 });
-await test("sans iPhone à attendre, fermer ferme vraiment", async () => {
+await test("sans rien à faire, fermer ferme vraiment", async () => {
+  await page.click("text=Effacer du web");
+  await page.click('[role=dialog] >> role=button[name="Effacer"]');
+  await page.waitForSelector("text=Commencer");
   await page.click("text=Laisser mes appareils écouter");
   await until("la porte est fermée", () => fetch(phone.base).then(() => "ouverte", () => true));
   await page.click('role=button[name="Fermer"]');
@@ -347,6 +372,9 @@ await test("sans iPhone à attendre, fermer ferme vraiment", async () => {
   await until("reparti aussitôt", async () => ended === 0 || ended);
   ended = null;
 });
+// La suite se passe du faux hébergeur.
+delete process.env.PLATINE_HEBERGEUR;
+host.kill();
 if (setup) await test("la mise à jour depuis la toute première version", async () => {
   const entry = () => ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Platine' -ErrorAction SilentlyContinue).DisplayVersion");
   // Désinstaller enlève le programme, et laisse la bibliothèque.
@@ -385,6 +413,12 @@ if (setup) await test("la mise à jour depuis la toute première version", async
   if (before !== "0.1.0" || entry() !== version) throw new Error(`${before} puis ${entry()}, au lieu de ${version}`);
   photo("miseajour");
   return `${before} puis ${entry()}, ${old.tracks.length} titres, favori et playlist gardés`;
+});
+if (setup) await test("le vrai Backblaze refuse une fausse clé", async () => {
+  const said = await core("web_link", { id: "0035a1b2c3d4e5f0000000001", secret: "K003fausse" }).then(() => "acceptée", (e) => String(e.message));
+  if (!said.includes("ne reconnaît pas cette clé")) throw new Error(said);
+  const pages = ["https://www.backblaze.com/sign-up/cloud-storage", "https://secure.backblaze.com/app_keys.htm"];
+  return (await Promise.all(pages.map((p) => fetch(p).then((r) => `${r.status} ${r.url}`, (e) => e.message)))).join(", ");
 });
 child.kill();
 console.log(failed ? `\n${failed} essai(s) en échec` : "\nTout est bon.");

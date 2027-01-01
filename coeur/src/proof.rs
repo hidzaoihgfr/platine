@@ -4,6 +4,7 @@
 //! Les deux en tirent la même clé, chacun de son côté, puis chaque demande est signée avec elle.
 //! Quelqu'un qui écouterait le réseau verrait passer des signatures, inutiles pour demander autre chose.
 //! L'appli iPhone fait les mêmes calculs : `iphone/Sources/Modele/Preuve.swift`.
+use chacha20poly1305::{aead::Aead, ChaCha20Poly1305};
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
@@ -24,7 +25,7 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn unhex(s: &str) -> Option<Vec<u8>> {
+pub fn unhex(s: &str) -> Option<Vec<u8>> {
     (s.len().is_multiple_of(2) && s.is_ascii()).then(|| (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect())?
 }
 
@@ -60,6 +61,15 @@ pub fn digest(body: &[u8]) -> String {
     hex(&Sha256::digest(body))
 }
 
+/// Chiffre un secret pour un seul appareil, avec une clé tirée de la sienne.
+pub fn hide(key: &Key, secret: &[u8]) -> String {
+    hide_with(key, random(), secret)
+}
+fn hide_with(key: &Key, nonce: [u8; 12], secret: &[u8]) -> String {
+    let c = <ChaCha20Poly1305 as chacha20poly1305::KeyInit>::new(&mac(key, &["web"]).finalize().into_bytes());
+    hex(&[&nonce[..], &c.encrypt(&nonce.into(), secret).expect("un court message")].concat())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,6 +93,15 @@ mod tests {
         for bad in ["", "zz", "é", &s[1..], &s[2..]] {
             assert!(!check(&key, &["GET", "/audio/12.mp3", "1798800000", &empty], bad));
         }
+    }
+
+    /// Chiffré par une troisième bibliothèque. L'iPhone ouvre le même message dans ses essais.
+    #[test]
+    fn hides_like_the_others() {
+        let key = device_key("K7QXM2PD9RTV4WYZ", "11111111-2222-3333-4444-555555555555");
+        let sealed = hide_with(&key, std::array::from_fn(|i| i as u8), "clé d'essai".as_bytes());
+        assert_eq!(sealed, "000102030405060708090a0b65cb017b4d742376c03209cf93eb44f4b9458d8c5d4c3b0baf7f50ed");
+        assert_ne!(hide(&key, b"x"), hide(&key, b"x"), "jamais deux fois le même");
     }
 
     #[test]

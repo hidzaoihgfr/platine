@@ -77,7 +77,7 @@ export function PhoneBox({ phones, act }: { phones: Phones; act: Act }) {
             </p>
           </>
         ) : (
-          <p className="muted">Écoute ta musique sur ton iPhone : chez toi, ou téléchargée pour l’emporter. Rien ne passe par internet.</p>
+          <p className="muted">Écoute ta musique sur ton iPhone : chez toi, ou téléchargée pour l’emporter.</p>
         )}
         {i && !phones.online && <p className="warn">Ce PC n’est relié à aucun réseau.</p>}
         {shut && (

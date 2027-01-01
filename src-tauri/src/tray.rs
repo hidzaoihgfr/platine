@@ -1,4 +1,4 @@
-//! Rester là quand la fenêtre est fermée, tant que des iPhone peuvent écouter : une icône près de l'heure.
+//! Rester là quand la fenêtre est fermée, tant que des iPhone peuvent écouter ou qu'une copie en ligne est à tenir : une icône près de l'heure.
 use crate::window;
 use tauri::{
     menu::{Menu, MenuItem},
@@ -24,7 +24,7 @@ fn build(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Ouvrir Platine", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quitter", true, None::<&str>)?;
     let mut tray = TrayIconBuilder::with_id(ID)
-        .tooltip("Platine : ta musique est ouverte à tes appareils")
+        .tooltip("Platine reste là pour ton iPhone")
         .menu(&Menu::with_items(app, &[&open, &quit])?)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id().as_ref() {

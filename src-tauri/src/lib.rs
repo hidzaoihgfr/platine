@@ -6,6 +6,8 @@ mod startup;
 #[cfg(windows)]
 mod system;
 mod tray;
+#[cfg(windows)]
+mod vault;
 mod window;
 
 use coeur::{Core, Res};
@@ -20,8 +22,8 @@ struct Library(Res<Arc<Core>>);
 
 const KEPT: StateFlags = StateFlags::SIZE.union(StateFlags::POSITION).union(StateFlags::MAXIMIZED);
 
-fn serves_phones(app: &AppHandle) -> bool {
-    app.state::<Library>().0.as_ref().is_ok_and(|c| c.serves_phones())
+fn stays(app: &AppHandle) -> bool {
+    app.state::<Library>().0.as_ref().is_ok_and(|c| c.stays())
 }
 
 /// Tout ce que l'écran demande passe par ici, sur un fil à part : un disque lent ne fige pas la fenêtre.
@@ -68,9 +70,14 @@ fn answer(app: &AppHandle, core: &Arc<Core>, name: &str, args: &Value) -> Result
         "set_startup" => startup::set(args["on"] == true).map(|()| Value::Null).map_err(|_| "Windows refuse de changer ce réglage.".into()),
         // Comment installer l'appli sur l'iPhone : la marche à suivre est sur la page du projet.
         "phone_help" => tauri_plugin_opener::open_url("https://github.com/hidzaoihgfr/platine#sur-liphone", None::<&str>).map(|()| Value::Null).map_err(|_| "Le navigateur ne s'ouvre pas.".into()),
-        "phone_open" | "phone_close" | "phone_invite" => {
+        // Les pages de l'hébergeur, dans le navigateur de la personne.
+        "web_open" => {
+            let page = if args["what"] == "keys" { "https://secure.backblaze.com/app_keys.htm" } else { "https://www.backblaze.com/sign-up/cloud-storage" };
+            tauri_plugin_opener::open_url(page, None::<&str>).map(|()| Value::Null).map_err(|_| "Le navigateur ne s'ouvre pas.".into())
+        }
+        "phone_open" | "phone_close" | "phone_invite" | "web_link" | "web_pause" | "web_forget" => {
             let r = core.call(name, args).map_err(|e| e.0);
-            tray::sync(app, core.serves_phones());
+            tray::sync(app, core.stays());
             r
         }
         _ => core.call(name, args).map_err(|e| e.0),
@@ -106,11 +113,12 @@ fn keep_errors(dir: &Path, version: String) {
 }
 
 /// Un iPhone qui écoute n'est pas « quelqu'un devant le PC » : sans cela, Windows s'endormirait au milieu d'un morceau.
+/// La musique qui part en ligne non plus.
 #[cfg(windows)]
 fn stay_awake(core: Arc<Core>) {
     use windows::Win32::System::Power::{SetThreadExecutionState, ES_SYSTEM_REQUIRED};
     std::thread::spawn(move || loop {
-        if core.plays_for_phones() {
+        if core.plays_for_phones() || core.is_sending() {
             unsafe { SetThreadExecutionState(ES_SYSTEM_REQUIRED) };
         }
         std::thread::sleep(std::time::Duration::from_secs(30));
@@ -154,18 +162,26 @@ pub fn run() {
             keep_errors(&dir, app.package_info().version.to_string());
             #[cfg(windows)]
             app.manage(system::Slot::default());
-            let library = Core::open(&dir);
+            #[cfg(windows)]
+            let (library, brake): (_, coeur::Brake) = (Core::open_with(&dir, Box::new(vault::Windows)), Box::new(system::brake));
+            #[cfg(not(windows))]
+            let (library, brake): (_, coeur::Brake) = (Core::open(&dir), Box::new(|| None));
             if let Ok(core) = &library {
+                // Les essais ont un faux hébergeur, sur ce PC même. Nulle part ailleurs.
+                if let Some(host) = std::env::var("PLATINE_HEBERGEUR").ok().filter(|h| h.starts_with("http://127.0.0.1:")) {
+                    core.use_host(&host, 9_800_000_000);
+                }
                 let _ = core.resume_phones();
+                core.resume_web(brake);
                 #[cfg(windows)]
                 stay_awake(core.clone());
             }
             app.manage(Library(library));
-            let serves = serves_phones(app.handle());
-            tray::sync(app.handle(), serves);
+            let stays = stays(app.handle());
+            tray::sync(app.handle(), stays);
             if quiet(&std::env::args().collect::<Vec<_>>()) {
-                // Lancé par Windows : pas de fenêtre. Et rien à faire ici si aucun iPhone n'est attendu.
-                if !serves {
+                // Lancé par Windows : pas de fenêtre. Et rien à faire ici s'il n'y a ni iPhone à servir, ni copie en ligne à tenir.
+                if !stays {
                     std::process::exit(0);
                 }
                 return Ok(());
@@ -176,9 +192,9 @@ pub fn run() {
         .build(context)
         .expect("Platine ne peut pas s'ouvrir")
         .run(|app, event| {
-            // La dernière fenêtre se ferme, mais l'iPhone écoute encore peut-être.
+            // La dernière fenêtre se ferme, mais l'iPhone écoute encore peut-être, ou de la musique part en ligne.
             if let RunEvent::ExitRequested { code: None, api, .. } = event {
-                if serves_phones(app) {
+                if stays(app) {
                     api.prevent_exit();
                 }
             }

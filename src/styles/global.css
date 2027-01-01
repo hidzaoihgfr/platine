@@ -1510,6 +1510,32 @@ button:disabled {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+/* Relier l'hébergeur */
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.steps label {
+  display: grid;
+  gap: 6px;
+  max-width: 480px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+.steps input {
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--text);
+  font-size: 15px;
+  user-select: text;
+}
+.about > .track-line {
+  flex: none;
+}
 .qr {
   flex: none;
   width: 236px;

@@ -1,15 +1,29 @@
 //! Ce que Windows montre de la musique : le titre, la pochette et les touches du clavier, au nom de Platine.
 //! Le moteur d'affichage saurait le faire, mais Windows écrirait alors « Application inconnue ».
+//! Et ce qu'il sait du moment : un jeu en plein écran, une connexion comptée.
 use serde::Deserialize;
 use std::path::PathBuf;
 use tauri::{Emitter, Manager, WebviewWindow};
 use windows::{
     core::{factory, Result, HSTRING},
     Foundation::{TimeSpan, TypedEventHandler},
+    Networking::Connectivity::{NetworkCostType, NetworkInformation},
     Media::{MediaPlaybackStatus, MediaPlaybackType, SystemMediaTransportControls, SystemMediaTransportControlsButton as Button, SystemMediaTransportControlsTimelineProperties},
     Storage::{StorageFile, Streams::RandomAccessStreamReference},
-    Win32::{System::WinRT::ISystemMediaTransportControlsInterop, UI::Shell::SetCurrentProcessExplicitAppUserModelID},
+    Win32::{
+        System::WinRT::ISystemMediaTransportControlsInterop,
+        UI::Shell::{SHQueryUserNotificationState, SetCurrentProcessExplicitAppUserModelID, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN},
+    },
 };
+
+/// Pourquoi l'envoi de la musique en ligne doit patienter, s'il le doit.
+pub fn brake() -> Option<&'static str> {
+    if unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| [QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN].contains(&s)) {
+        return Some("En pause pendant ton plein écran, pour lui laisser toute la connexion.");
+    }
+    let cost = NetworkInformation::GetInternetConnectionProfile().and_then(|p| p.GetConnectionCost()).and_then(|c| c.NetworkCostType());
+    matches!(cost, Ok(NetworkCostType::Fixed | NetworkCostType::Variable)).then_some("En pause : la connexion de ce PC est limitée.")
+}
 
 /// Le même que celui du raccourci posé par l'installateur : c'est ainsi que Windows retrouve le nom et l'icône.
 pub fn introduce(identifier: &str) {

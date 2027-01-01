@@ -2,7 +2,7 @@
 // Usage : node essais/ecran.mjs [mot pour ne garder que certains essais]
 // Il faut avant : npm run build, et cargo build -p coeur --examples
 import { spawn, spawnSync } from "node:child_process";
-import { createHash, createHmac } from "node:crypto";
+import { createDecipheriv, createHash, createHmac } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -27,9 +27,15 @@ const results = join("essais", "resultats");
 mkdirSync(results, { recursive: true });
 if (spawnSync(exe("musique"), [music], { stdio: "inherit" }).status) process.exit(2);
 
+// Le faux Backblaze, pour la musique en ligne.
+const HOST = `http://127.0.0.1:${PORT + 400}`;
+const host = spawn(exe("hebergeur"), [String(PORT + 400)], { stdio: ["ignore", "pipe", "inherit"] });
+await new Promise((r) => host.stdout.once("data", r));
+const hosted = async (what = "etat") => (await fetch(`${HOST}/essai/${what}`, { method: "POST" })).json();
+
 let bench;
 async function startBench() {
-  bench = spawn(exe("banc"), [String(PORT), join(home, "donnees"), process.env.ECRAN ?? "dist", music], { stdio: ["ignore", "pipe", "inherit"] });
+  bench = spawn(exe("banc"), [String(PORT), join(home, "donnees"), process.env.ECRAN ?? "dist", music], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, HEBERGEUR: HOST } });
   await new Promise((r) => bench.stdout.once("data", r));
 }
 await startBench();
@@ -425,6 +431,63 @@ await test("se retrouve après une fermeture", async () => {
   await until("la suite", async () => { const t = await time(); return ((await playing()) && t > at && t < at + 5) || t; });
 });
 
+await test("mettre sa musique en ligne", async () => {
+  await nav("Réglages");
+  const box = page.locator('section[aria-label="Écouter hors de chez toi"]');
+  await box.locator("text=Commencer").click();
+  await box.getByLabel("keyID").fill("0035a1b2c3d4e5f0000000001");
+  await box.getByLabel("applicationKey").fill("K003faux");
+  await box.locator("text=Relier").click();
+  await box.locator("text=Backblaze ne reconnaît pas cette clé").waitFor();
+  await box.screenshot({ path: join(results, "web-etapes.png") });
+  noise.length = 0;
+  await hosted("lent/120");
+  await box.getByLabel("applicationKey").fill("K003essaiEssaiEssaiEssaiEssaiEs");
+  await page.keyboard.press("Enter");
+  await box.locator("text=Envoi de ta musique").waitFor();
+  await until("un premier morceau", async () => Number(await box.locator("[role=progressbar]").getAttribute("aria-valuenow").catch(() => 0)) > 0);
+  await box.screenshot({ path: join(results, "web-envoi.png") });
+  await box.locator("text=Mettre en pause").click();
+  await box.locator("text=En pause").waitFor();
+  // Ceux qui étaient déjà partis arrivent.
+  await wait(600);
+  const before = (await hosted()).names.length;
+  await wait(500);
+  same((await hosted("lent/0")).names.length, before, "en pause, rien ne part :");
+  await box.locator("text=Reprendre").click();
+  await box.locator("text=21 titres en ligne").waitFor({ timeout: 15000 });
+  same((await hosted()).names.filter((n) => n.startsWith("morceaux/")).length, 21, "chez l'hébergeur :");
+  await box.screenshot({ path: join(results, "web-en-ligne.png") });
+});
+
+await test("l'iPhone reçoit sa clé pour le web, et la copie suit le PC", async () => {
+  const { sealed } = (await ask("GET", "/web")).body;
+  const b = Buffer.from(sealed, "hex");
+  const d = createDecipheriv("chacha20-poly1305", sign(phone.key, "web"), b.subarray(0, 12), { authTagLength: 16 });
+  d.setAuthTag(b.subarray(-16));
+  const pass = JSON.parse(Buffer.concat([d.update(b.subarray(12, -16)), d.final()]).toString());
+  same([pass.url, pass.region, (await hosted()).keys.sort()], [HOST, "essai", ["essai", "platine-iphone", "platine-pc"]]);
+});
+
+await test("une clé retirée sur le site se dit, et se remplace", async () => {
+  // Backblaze ne connaît plus la clé du PC : au prochain envoi, il refuse.
+  await hosted("oublie");
+  const box = page.locator('section[aria-label="Écouter hors de chez toi"]');
+  await box.locator("text=Mettre en pause").click();
+  await box.locator("text=Reprendre").click();
+  await box.locator("text=Backblaze refuse cette clé").waitFor({ timeout: 15000 });
+  await box.locator("text=Relier à nouveau").click();
+  await box.getByLabel("keyID").fill("0035a1b2c3d4e5f0000000001");
+  await box.getByLabel("applicationKey").fill("K003essaiEssaiEssaiEssaiEssaiEs");
+  await box.locator("button[type=submit]").click();
+  await box.locator("text=21 titres en ligne").waitFor({ timeout: 15000 });
+  await box.locator("text=Effacer du web").click();
+  await page.click('[role=dialog] >> role=button[name="Effacer"]');
+  await toast("Ta musique s’efface du web");
+  await box.locator("text=Commencer").waitFor();
+  same((await hosted()).keys, ["essai"], "plus aucune clé de Platine :");
+});
+
 await test("un iPhone relié le reste, jusqu'à ce qu'on le retire", async () => {
   same((await ask("GET", "/bibliotheque")).status, 200, "après un redémarrage :");
   await nav("Réglages");
@@ -508,6 +571,7 @@ await test("retirer un dossier, puis le remettre", async () => {
 });
 
 await browser.close();
+host.kill();
 bench.kill();
 await new Promise((r) => bench.once("exit", r));
 if (existsSync(home)) rmSync(home, { recursive: true, force: true, maxRetries: 5 });

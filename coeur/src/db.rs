@@ -5,7 +5,7 @@ use rusqlite::{Connection, ErrorCode};
 use std::{fs, path::Path, time::Duration};
 
 /// Les étapes de la base, dans l'ordre. Une étape déjà publiée ne se modifie plus : on en ajoute une.
-const STEPS: [&str; 2] = ["
+const STEPS: [&str; 3] = ["
 CREATE TABLE folders (path TEXT PRIMARY KEY, added INTEGER NOT NULL);
 CREATE TABLE tracks (
   id INTEGER PRIMARY KEY,
@@ -41,6 +41,14 @@ CREATE TABLE playlist_tracks (
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ", "
 CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, key BLOB NOT NULL, added INTEGER NOT NULL, seen INTEGER NOT NULL);
+", "
+CREATE TABLE web (                     -- ce qui est en ligne
+  name TEXT PRIMARY KEY,
+  version TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  track INTEGER UNIQUE REFERENCES tracks(id) ON DELETE SET NULL
+);
+ALTER TABLE devices ADD COLUMN web BLOB; -- la clé de cet iPhone pour lire la copie en ligne
 "];
 
 pub fn open(file: &Path) -> Res<Connection> {

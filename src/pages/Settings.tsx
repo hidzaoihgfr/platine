@@ -2,6 +2,7 @@ import { Folder, FolderPlus, FolderX, RefreshCw } from "lucide-react";
 import { DevicesBox, PhoneBox, usePhones } from "../components/PhoneBox";
 import { ScanBar } from "../components/ScanBar";
 import { Button, Page } from "../components/ui";
+import { useWeb, WebBox } from "../components/WebBox";
 import { count, total } from "../lib/format";
 import { message } from "../lib/ipc";
 import { pickFolder, removeFolder, rescan, toast, useApp } from "../lib/store";
@@ -27,6 +28,7 @@ const forget = (f: FolderType) =>
 export function SettingsPage() {
   const { folders, aside, index, scan } = useApp();
   const { phones, act } = usePhones();
+  const { web, look } = useWeb();
   const left = [
     aside.format > 0 && `${count(aside.format, "fichier")} dans un format que Platine ne sait pas lire (WMA, AIFF, Apple Lossless…)`,
     aside.unreadable > 0 && `${count(aside.unreadable, "fichier abîmé", "fichiers abîmés")} ou vide${aside.unreadable > 1 ? "s" : ""}`,
@@ -41,6 +43,7 @@ export function SettingsPage() {
         </header>
         <ScanBar />
         {phones && folders.length > 0 && <PhoneBox phones={phones} act={act} />}
+        {web && folders.length > 0 && <WebBox web={web} look={look} />}
         <div className="columns">
           <section className="glass box">
             <h2>Dossiers de musique</h2>

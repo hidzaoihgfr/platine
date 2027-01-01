@@ -61,6 +61,26 @@ export interface Phones {
   allowed?: boolean;
 }
 
+/** La copie en ligne : où en est l'envoi. */
+export interface Web {
+  on: boolean;
+  paused: boolean;
+  sending: boolean;
+  done: number;
+  total: number;
+  /** Ceux pour lesquels il n'y a plus de place. */
+  left: number;
+  bytes: number;
+  limit: number;
+  /** Le temps qui reste, quand on peut le deviner. */
+  seconds: number | null;
+  error: string | null;
+  /** Vrai si la clé ne marche plus : il faut se relier. */
+  refused: boolean;
+  /** Pourquoi l'envoi patiente : un jeu, une connexion limitée. */
+  wait: string | null;
+}
+
 export interface ScanStatus {
   running: boolean;
   listing: boolean;

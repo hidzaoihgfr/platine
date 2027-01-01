@@ -30,6 +30,9 @@ pub struct Track {
     kind: String,
     /// En octets.
     size: i64,
+    /// Son nom dans la copie en ligne, s'il y est.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    web: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -72,13 +75,13 @@ pub fn read(core: &Core) -> Res<Library> {
     let tracks = db
         .prepare(&format!(
             "SELECT t.id, title, artist, album, album_artist, album_key, t.track, disc, year, duration, picture, t.added, f.added, plays, played
-             , path, size FROM tracks t LEFT JOIN favorites f ON f.track = t.id WHERE {SEEN} ORDER BY t.id"
+             , path, t.size, w.name FROM tracks t LEFT JOIN favorites f ON f.track = t.id LEFT JOIN web w ON w.track = t.id WHERE {SEEN} ORDER BY t.id"
         ))?
         .query_map([], |r| {
             Ok(Track {
                 id: r.get(0)?, title: r.get(1)?, artist: r.get(2)?, album: r.get(3)?, album_artist: r.get(4)?, album_key: r.get(5)?, track: r.get(6)?, disc: r.get(7)?,
                 year: r.get(8)?, duration: r.get(9)?, picture: r.get(10)?, added: r.get(11)?, favorite: r.get(12)?, plays: r.get(13)?, played: r.get(14)?,
-                kind: crate::tags::extension(Path::new(&r.get::<_, String>(15)?)), size: r.get(16)?,
+                kind: crate::tags::extension(Path::new(&r.get::<_, String>(15)?)), size: r.get(16)?, web: r.get(17)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -108,9 +111,10 @@ pub fn read(core: &Core) -> Res<Library> {
 }
 
 /// Ce que voit un iPhone : la musique et les playlists, sans rien dire des dossiers du PC.
-pub fn for_phone(core: &Core) -> Res<String> {
+/// `at` : pour la copie en ligne, le moment où elle a été faite. L'iPhone sait peut-être déjà plus récent.
+pub fn for_phone(core: &Core, at: Option<i64>) -> Res<String> {
     let l = read(core)?;
-    Ok(serde_json::to_string(&serde_json::json!({ "tracks": l.tracks, "playlists": l.playlists }))?)
+    Ok(serde_json::to_string(&serde_json::json!({ "tracks": l.tracks, "playlists": l.playlists, "web": crate::web::tag(core), "at": at }))?)
 }
 
 /// L'endroit que désigne un chemin, quelle que soit la façon de l'écrire : un nom court (« RUNNER~1 »), un lien

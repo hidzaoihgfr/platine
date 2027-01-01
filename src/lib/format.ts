@@ -26,6 +26,9 @@ export function ago(then: number, now: number): string {
   return days === 1 ? "hier" : `le ${new Date(then).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}`;
 }
 
+/** « 620 Mo », « 6,3 Go ». */
+export const weight = (bytes: number) => (bytes < 1e9 ? `${Math.ceil(bytes / 1e6).toLocaleString("fr-FR")} Mo` : `${(bytes / 1e9).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Go`);
+
 /** « 1 titre », « 1 204 titres ». */
 export function count(n: number, one: string, many = one + "s"): string {
   return `${n.toLocaleString("fr-FR")} ${n < 2 ? one : many}`;

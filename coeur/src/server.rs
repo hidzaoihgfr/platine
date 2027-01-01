@@ -60,6 +60,7 @@ pub fn start(core: &Arc<Core>, wanted: u16) -> Res<Server> {
         .route("/commande/{name}", post(command))
         .route("/audio/{file}", get(audio))
         .route("/pochette/{name}", get(picture))
+        .route("/web", get(web))
         .layer(squeeze)
         .with_state(core.clone());
     runtime.spawn(async move {
@@ -139,7 +140,7 @@ async fn library(State(core): App, q: Proof, method: Method, uri: Uri, headers: 
     let text = aside(move || {
         // La fenêtre du PC est peut-être fermée : c'est l'iPhone qui donne l'occasion de chercher les nouveautés.
         core.refresh_if_old();
-        crate::library::for_phone(&core)
+        crate::library::for_phone(&core, None)
     })
     .await??;
     let tag = format!("\"{}\"", &proof::digest(text.as_bytes())[..20]);
@@ -147,6 +148,13 @@ async fn library(State(core): App, q: Proof, method: Method, uri: Uri, headers: 
         return Ok((StatusCode::NOT_MODIFIED, [(header::ETAG, tag)]).into_response());
     }
     Ok(([(header::CONTENT_TYPE, "application/json".to_string()), (header::ETAG, tag)], text).into_response())
+}
+
+/// De quoi lire la copie en ligne, chiffré pour cet iPhone : le Wi-Fi de la maison n'en voit rien.
+async fn web(State(core): App, q: Proof, method: Method, uri: Uri) -> Result<Json<Value>, No> {
+    let device = q.as_ref().map(|q| q.a.clone()).unwrap_or_default();
+    verify(&core, q, &method, &uri, b"", ORDER_LASTS)?;
+    Ok(Json(json!({ "sealed": aside(move || crate::web::pass(&core, &device)).await?? })))
 }
 
 async fn command(State(core): App, Path(name): Path<String>, q: Proof, method: Method, uri: Uri, body: Bytes) -> Result<Json<Value>, No> {
