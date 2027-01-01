@@ -23,7 +23,7 @@ C'est gratuit : ton identifiant Apple suffit. Il faut un câble la première foi
 1. Sur le PC, installe [Sideloadly](https://sideloadly.io), puis iTunes et iCloud avec les liens de sa page : les versions du Microsoft Store ne conviennent pas.
 2. Télécharge **[Platine.ipa](https://github.com/hidzaoihgfr/platine/releases/latest/download/Platine.ipa)**.
 3. Branche l'iPhone et touche « Se fier ». Dans Sideloadly, dépose `Platine.ipa`, tape ton identifiant Apple, garde le renouvellement automatique (« automatic app refresh ») activé, puis clique sur « Start ».
-4. Sur l'iPhone, active **Réglages › Confidentialité et sécurité › Mode développeur**. Puis, dans **Réglages › Général › VPN et gestion de l'appareil**, fais confiance à ton identifiant.
+4. Sur l'iPhone, active **Réglages › Confidentialité et sécurité › Mode développeur** : il redémarre. Puis, dans **Réglages › Général › VPN et gestion de l'appareil**, fais confiance à ton identifiant.
 5. Dans Platine sur le PC : **Réglages › Afficher le QR code**. Ouvre Platine sur l'iPhone, et scanne-le.
 
 Apple ne laisse vivre ces applis que sept jours, et trois à la fois. Sideloadly les renouvelle tout seul, avant la fin, quand le PC est allumé et que l'iPhone est sur le même Wi-Fi, écran allumé : dans iTunes, coche « Synchroniser avec cet iPhone en Wi-Fi ». Si l'appli ne s'ouvre plus, recommence l'étape 3 avec le même identifiant, sans la supprimer : ta musique téléchargée reste là. Ce n'est pas un outil d'Apple : si tu préfères ne pas lui confier ton identifiant habituel, crées-en un rien que pour lui.
