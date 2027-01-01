@@ -74,8 +74,9 @@ final class Player: NSObject, ObservableObject {
     private var last = 0.0
     private var counted = false
     private var failures = 0
-    /// Le morceau qui a déjà eu sa deuxième chance.
-    private var retried: Int?
+    /// Le morceau qui a déjà eu sa deuxième chance, et d'où il venait : passer du PC au web lui en donne une autre.
+    private var retried: String?
+    private var chance: String { "\(queue.now?.key ?? -1) \(link.source)" }
     private var savedAt = 0.0
     private var saving: Task<Void, Never>?
     private var watching: Task<Void, Never>?
@@ -313,12 +314,12 @@ final class Player: NSObject, ObservableObject {
     private func failed(_ t: Track) async {
         let mine = turn
         if !downloads.has(t.id) {
-            let found = await link.find()
+            let found = await link.recover()
             guard mine == turn else { return }
             guard link.address(of: t) != nil else { return lost() }
             // La coupure était passagère, le PC a changé d'adresse, ou le web prend le relais. Une deuxième chance, au même endroit.
-            if retried != queue.now?.key {
-                retried = queue.now?.key
+            if retried != chance {
+                retried = chance
                 // Le nom du morceau en ligne a peut-être changé. Et le web dit ici pourquoi il refuse.
                 let trouble = found ? nil : await store.sync()
                 guard mine == turn else { return }
@@ -401,7 +402,7 @@ final class Player: NSObject, ObservableObject {
             }
             // Le PC s'est endormi, a changé d'adresse, ou n'est plus là : le web prend alors le relais.
             let before = link.source
-            let found = await link.find()
+            let found = await link.recover()
             guard stuck() else { return }
             if found || (link.source == .web && before != .web) { return start(at: time.position) }
             // Loin de chez soi, un réseau lent a droit à plus de temps.
@@ -421,8 +422,8 @@ final class Player: NSObject, ObservableObject {
 
     /// Redonne le morceau au lecteur d'Apple, s'il ne l'a toujours pas ouvert. Une seule fois.
     private func again(_ t: Track) -> Bool {
-        guard deck.currentItem?.status != .readyToPlay, retried != queue.now?.key else { return false }
-        retried = queue.now?.key
+        guard deck.currentItem?.status != .readyToPlay, retried != chance else { return false }
+        retried = chance
         trace("redonné : \(t.title)")
         start(at: time.position)
         return true

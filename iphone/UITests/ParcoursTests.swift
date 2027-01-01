@@ -251,18 +251,20 @@ final class ParcoursTests: XCTestCase {
             return false
         }
 
-        // Le PC s'éteint.
+        // Le PC s'éteint, et personne ne le dit à l'iPhone : le morceau touché vient quand même, du web.
         try pc("phone_close")
-        let gone = Date()
-        until("le web prend le relais", 40) { self.any("état").label.contains("Depuis le web") }
-        print("MESURE|le web prend le relais en \(String(format: "%.1f", Date().timeIntervalSince(gone))) s")
-        photo("14-hors-de-chez-soi")
         let before = (try host()["log"] as? [String])?.count ?? 0
         tap("Musique")
         button("Album Deux lunes, Milo Sand").tap()
         tap("Tout lire")
+        let asked0 = Date()
         until("la lecture") { self.playing == "Éclipse" && self.isPlaying }
         listen(to: ["Éclipse", "Orbite basse", "Apogée"])
+        print("MESURE|PC éteint : l'album entier est venu du web en \(String(format: "%.1f", Date().timeIntervalSince(asked0))) s")
+        tap("Connexion")
+        until("l'iPhone dit d'où vient la musique", 40) { self.any("état").label.contains("Depuis le web") }
+        photo("14-hors-de-chez-soi")
+        tap("Musique")
         let asked = Set((try host()["log"] as? [String] ?? []).dropFirst(before).filter { $0.hasPrefix("GET morceaux/") })
         XCTAssertEqual(asked.count, 3, "chaque morceau vient du web : \(asked)")
 

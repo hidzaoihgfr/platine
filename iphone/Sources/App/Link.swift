@@ -57,6 +57,10 @@ final class Link: ObservableObject {
     /// La même chose, pour celle de l'hébergeur.
     private var webLate: TimeInterval = 0
     private var search: Task<Bool, Never>?
+    /// Vrai dès qu'on l'a cherché une première fois.
+    private var looked = false
+    /// Vrai si on l'a déjà cherché partout depuis qu'il est parti.
+    private(set) var searched = false
     private let monitor = NWPathMonitor()
 
     private nonisolated static let session: URLSession = {
@@ -124,9 +128,12 @@ final class Link: ObservableObject {
         return online ? "Ce morceau n’est pas en ligne, et ton PC ne répond pas" : "Pas de réseau"
     }
 
-    /// Chez soi, le PC répond tout de suite : on lui laisse un instant avant de passer par internet.
+    /// Il ne répond plus : est-ce passager ? S'il a une copie en ligne, un coup d'œil suffit, et elle prend le relais. Sinon, on le cherche partout.
+    func recover() async -> Bool { await find(near: pass != nil && online) }
+
+    /// À l'ouverture, chez soi, le PC répond tout de suite : on lui laisse un instant avant de passer par internet.
     func settle() async {
-        for _ in 0..<12 where state == .searching { try? await Task.sleep(nanoseconds: 100_000_000) }
+        for _ in 0..<12 where !looked { try? await Task.sleep(nanoseconds: 100_000_000) }
     }
 
     /// L'heure du PC, en millisecondes.
@@ -199,6 +206,7 @@ final class Link: ObservableObject {
         }
         let job = Task { () -> Bool in
             let found = await look(near: near, wide: wide)
+            looked = true
             search = nil
             return found
         }
@@ -221,7 +229,10 @@ final class Link: ObservableObject {
             leave()
             return false
         }
-        if !near, state != .connected { state = .searching }
+        if !near {
+            searched = true
+            if state != .connected { state = .searching }
+        }
         var found = await Link.first(pc.hosts, [pc.port], id: pc.id, wait: near ? 2 : 3)
         if !near {
             // Un autre programme lui a peut-être pris sa porte : il essaie alors les suivantes.
@@ -240,6 +251,7 @@ final class Link: ObservableObject {
 
     private func arrive(_ f: Found) {
         let before = state
+        searched = false
         base = f.url
         late = f.hello.time - Date().timeIntervalSince1970
         seen = Date()
@@ -395,7 +407,7 @@ final class Link: ObservableObject {
         } catch {
             if Task.isCancelled { throw error }
             base = nil
-            guard again, await find() else {
+            guard again, await recover() else {
                 leave()
                 throw Trouble.away
             }

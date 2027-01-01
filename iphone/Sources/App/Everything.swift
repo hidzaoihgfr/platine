@@ -81,6 +81,8 @@ final class Everything {
             Task {
                 await store.sync()
                 downloads.reroute()
+                // Sa box lui a peut-être seulement donné une autre adresse : on le cherche mieux, une fois, sans rien faire attendre.
+                if !link.searched { await link.find() }
             }
         }
         store.onChange = { [unowned self] in
