@@ -2,6 +2,7 @@
 // Usage : node essais/windows.mjs <platine.exe>
 // Il faut avant : cargo build -p coeur --examples. Le dossier des données est effacé au début : jamais sur un PC qui sert.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash, createHmac } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -22,10 +23,17 @@ rmSync(data, { recursive: true, force: true });
 if (spawnSync(join("target", "debug", "examples", "musique.exe"), [music], { stdio: "inherit" }).status) process.exit(2);
 
 let child, browser, page, ended = null, failed = 0;
-async function start() {
+function launch(...args) {
   ended = null;
-  child = spawn(exe, [], { stdio: "ignore" });
+  child = spawn(exe, args, { stdio: "ignore" });
   child.on("exit", (code) => (ended = code));
+}
+async function start() {
+  launch();
+  await seize();
+}
+/** Attrape la fenêtre qui vient de s'ouvrir. */
+async function seize() {
   page = null;
   for (let i = 0; i < 60 && !page && ended === null; i++) {
     await wait(500);
@@ -249,6 +257,95 @@ await test("une seule fenêtre", async () => {
   const code = await Promise.race([new Promise((r) => second.on("exit", r)), wait(8000).then(() => "toujours là")]);
   if (code !== 0) throw new Error(String(code));
 });
-await stop();
+
+/* ---------- L'iPhone ---------- */
+
+const phone = { id: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE", name: "iPhone d'essai" };
+const sign = (key, ...parts) => createHmac("sha256", key).update(parts.join("\n")).digest();
+const ask = (path) => {
+  const t = String(Math.floor(Date.now() / 1000));
+  return fetch(`${phone.base}${path}?a=${phone.id}&t=${t}&s=${sign(phone.key, "GET", path, t, createHash("sha256").update("").digest("hex")).toString("hex")}`);
+};
+const listens = async () => {
+  const { tracks } = await (await ask("/bibliotheque")).json();
+  const t = tracks.find((t) => t.title === "Spirale");
+  const r = await ask(`/audio/${t.id}.${t.kind}`);
+  const size = (await r.arrayBuffer()).byteLength;
+  if (r.status !== 200 || size !== t.size) throw new Error(`morceau incomplet : ${r.status}, ${size} sur ${t.size}`);
+  return `${tracks.length} morceaux, ${Math.round(size / 1e6)} Mo reçus`;
+};
+const rules = () => ps(`Get-NetFirewallApplicationFilter -Program '${exe}' -ErrorAction SilentlyContinue | Get-NetFirewallRule | ? { $_.Direction -eq 'Inbound' } | % { "$($_.DisplayName) $($_.Action) $($_.Profile) $(($_ | Get-NetFirewallAddressFilter).RemoteAddress)" }`);
+await test("relier un iPhone, malgré un refus du pare-feu", async () => {
+  // Comme si quelqu'un avait répondu non à Windows.
+  ps(`New-NetFirewallRule -DisplayName 'platine.exe' -Direction Inbound -Program '${exe}' -Action Block | Out-Null`);
+  await page.click('nav >> role=button[name="Réglages"]');
+  await page.click("text=Afficher le QR code");
+  await page.waitForSelector(".qr");
+  await page.waitForSelector(".warn-box");
+  await wait(500);
+  photo("qr");
+  await page.click('.warn-box >> role=button[name="Autoriser"]');
+  await until("l'avertissement s'en va", async () => (await page.locator(".warn-box").count()) === 0 || (await page.locator(".toast.bad").allTextContents()), 20000);
+  const left = rules();
+  if (left !== "Platine Allow Any LocalSubnet") throw new Error("règles : " + left);
+  const link = new URL((await core("phone")).invitation.link.replace("platine://relier", "http://x/")).searchParams;
+  // Par l'adresse du réseau, pas par un raccourci interne.
+  phone.base = `http://${link.get("h").split(",")[0]}:${link.get("p")}`;
+  const time = Math.floor(Date.now() / 1000);
+  const r = await fetch(phone.base + "/relier", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: phone.id, name: phone.name, time, proof: sign(link.get("c"), "relier", phone.id, phone.name, String(time)).toString("hex") }) });
+  if (r.status !== 200) throw new Error(await r.text());
+  phone.key = sign(link.get("c"), "appareil", phone.id);
+  await page.waitForSelector("text=Connecté maintenant");
+  return `${await listens()}, ${decodeURIComponent(link.get("n"))}`;
+});
+await test("fermer la fenêtre n'arrête pas l'iPhone", async () => {
+  await page.click('role=button[name="Fermer"]');
+  await until("la fenêtre est partie", async () => ps("@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count") === "0");
+  const heard = await listens();
+  const memory = ps("[int]((Get-Process platine | Measure-Object WorkingSet64 -Sum).Sum / 1MB)");
+  // Rouvrir Platine rend une fenêtre, toujours au même programme.
+  spawn(exe, [], { stdio: "ignore" });
+  await seize();
+  await page.waitForSelector("text=Spirale");
+  await until("elle se montre", () => win("is_visible"));
+  await page.click(".player >> role=button[name=\"Lire\"]");
+  await until("la lecture", playing);
+  await until("le panneau de Windows aussi", async () => panel("voir").startsWith("app.musique.bureau | Spirale") || panel("voir"));
+  return `${heard}, ${memory} Mo sans fenêtre`;
+});
+await test("démarrer avec Windows, sans fenêtre", async () => {
+  const run = () => ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -ErrorAction SilentlyContinue).Platine");
+  await page.click('nav >> role=button[name="Réglages"]');
+  await page.click("text=Démarrer Platine avec Windows");
+  await until("le réglage est pris", () => page.locator("role=switch[name=/Démarrer Platine/]").isChecked());
+  if (run() !== `"${exe}" --discret`) throw new Error(run());
+  photo("reglages");
+  child.kill();
+  await until("fermé", async () => ended !== null || (await wait(100)));
+  await wait(1000);
+  launch("--discret");
+  await until("l'iPhone écoute", () => listens().then(() => true, (e) => e.message));
+  if (ps("@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count") !== "0") throw new Error("une fenêtre s'est ouverte");
+  // Relancé discrètement une deuxième fois : toujours rien.
+  spawn(exe, ["--discret"], { stdio: "ignore" });
+  await wait(2500);
+  if (ps("@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count") !== "0") throw new Error("une fenêtre s'est ouverte");
+  spawn(exe, [], { stdio: "ignore" });
+  await seize();
+  await page.click('nav >> role=button[name="Réglages"]');
+  await page.click("text=Démarrer Platine avec Windows");
+  await until("le réglage est retiré", async () => run() === "" || run());
+});
+await test("sans iPhone à attendre, fermer ferme vraiment", async () => {
+  await page.click("text=Laisser mes appareils écouter");
+  await until("la porte est fermée", () => fetch(phone.base).then(() => "ouverte", () => true));
+  await page.click('role=button[name="Fermer"]');
+  await until("fermé", async () => ended === 0 || ended);
+  // Et Windows ne laisse rien tourner pour rien.
+  launch("--discret");
+  await until("reparti aussitôt", async () => ended === 0 || ended);
+  ended = null;
+});
+child.kill();
 console.log(failed ? `\n${failed} essai(s) en échec` : "\nTout est bon.");
 process.exit(failed ? 1 : 0);

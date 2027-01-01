@@ -34,6 +34,16 @@ pub struct Panel {
     shown: std::sync::Mutex<Option<(String, String, Option<String>)>>,
 }
 
+/// Celui de la fenêtre ouverte, s'il y en a une.
+#[derive(Default)]
+pub struct Slot(pub std::sync::Mutex<Option<Panel>>);
+
+impl Drop for Panel {
+    fn drop(&mut self) {
+        let _ = self.controls.SetIsEnabled(false);
+    }
+}
+
 impl Panel {
     pub fn new(w: &WebviewWindow) -> Result<Self> {
         let interop = factory::<SystemMediaTransportControls, ISystemMediaTransportControlsInterop>()?;

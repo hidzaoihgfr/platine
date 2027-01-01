@@ -15,13 +15,18 @@ concurrency:
 
 jobs:
   iphone:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        # Les Mac récents manquent parfois chez GitHub : un Intel prend alors le relais.
+        mac: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Ce Mac
         run: |
-          sw_vers; xcodebuild -version; ls /Applications | grep -i xcode; xcrun simctl list runtimes; xcrun simctl list devices available | grep -i iphone | head -20; which xcodegen cargo brew; cargo --version
+          sw_vers; uname -m; xcodebuild -version; ls /Applications | grep -i xcode; xcrun simctl list runtimes; xcrun simctl list devices available | grep -i iphone | head -20; which xcodegen cargo brew; cargo --version
       - run: brew install xcodegen
       - run: cd iphone && xcodegen generate
       - name: Essais

@@ -60,7 +60,7 @@ fn sound(path: &Path, range: Option<&str>) -> std::io::Result<Reply> {
 }
 
 /// « bytes=100-200 », « bytes=100- », « bytes=-50 » : premier et dernier octet demandés.
-fn bounds(range: &str, size: u64) -> Option<(u64, u64)> {
+pub fn bounds(range: &str, size: u64) -> Option<(u64, u64)> {
     let (from, to) = range.trim().strip_prefix("bytes=")?.split(',').next()?.trim().split_once('-')?;
     let (from, to) = match (from.trim(), to.trim()) {
         ("", last) => (size.saturating_sub(last.parse().ok()?), size.checked_sub(1)?),

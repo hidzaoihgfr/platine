@@ -3,14 +3,25 @@
 //! Usage : banc <port> <dossier des données> <dossier de l'écran> [dossier proposé par « Choisir un dossier »]
 use coeur::Core;
 use serde_json::{json, Value};
-use std::{fs, path::Path, sync::Arc};
+use std::{
+    fs,
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        Arc,
+    },
+};
 use tiny_http::{Header, Method, Request, Response, Server};
+
+static STARTUP: AtomicBool = AtomicBool::new(false);
+static ALLOWED: AtomicBool = AtomicBool::new(false);
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [port, data, screen, ..] = args.as_slice() else { panic!("usage : banc <port> <données> <écran> [dossier]") };
     let (screen, pick) = (Arc::new(screen.clone()), Arc::new(args.get(3).cloned()));
     let core = Core::open(Path::new(data)).unwrap();
+    core.resume_phones().unwrap();
     // Les mêmes interdits que dans l'application, à ceci près que la musique arrive ici par la même adresse.
     let conf: Value = serde_json::from_str(&fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../src-tauri/tauri.conf.json")).unwrap_or_default()).unwrap_or_default();
     let policy = Arc::new(conf["app"]["security"]["csp"].as_str().unwrap_or("default-src 'self'").replace("musique:", "'self'"));
@@ -38,6 +49,14 @@ fn answer(mut r: Request, core: &Arc<Core>, screen: &str, pick: Option<&str>, po
         let args: Value = serde_json::from_str(&text).unwrap_or_default();
         let result = match name {
             "pick_folder" | "music_folder" => Ok(json!(pick)),
+            // Ce que seul Windows sait, imité : il refuse l'iPhone tant qu'on ne l'a pas autorisé.
+            "phone" => core.call(name, &args).map(|mut s| {
+                s["startup"] = json!(STARTUP.load(Relaxed));
+                s["allowed"] = json!(s["open"] == false || ALLOWED.load(Relaxed));
+                s
+            }),
+            "set_startup" => Ok(json!(STARTUP.store(args["on"] == true, Relaxed))),
+            "phone_allow" => Ok(json!(ALLOWED.store(true, Relaxed))),
             _ => core.call(name, &args),
         };
         let body = match result {

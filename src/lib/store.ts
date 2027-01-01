@@ -151,6 +151,16 @@ async function follow() {
   }
 }
 
+/** Un iPhone relié peut ajouter un favori ou une playlist : l'écran du PC le montre quelques secondes après. */
+export function watch() {
+  setInterval(() => {
+    if (document.hidden || following) return;
+    call<ScanStatus>("scan_status")
+      .then((s) => void ((s.changes !== seen || s.running) && follow()))
+      .catch(() => {});
+  }, 3000);
+}
+
 let nextVisit = 0;
 export async function rescan() {
   await call("rescan");

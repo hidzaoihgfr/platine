@@ -1,21 +1,27 @@
 //! La fenêtre de Platine. Tout ce qui touche à la musique est dans le cœur ; ici, seulement ce qui parle à Windows.
 #[cfg(windows)]
+mod firewall;
+#[cfg(windows)]
+mod startup;
+#[cfg(windows)]
 mod system;
+mod tray;
+mod window;
 
 use coeur::{Core, Res};
 use serde_json::{json, Value};
-use std::{path::Path, sync::Arc, time::Duration};
-use tauri::{http, AppHandle, Manager, State, WebviewWindow, WebviewWindowBuilder};
+use std::{path::Path, sync::Arc};
+use tauri::{http, AppHandle, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
-use tauri_plugin_window_state::StateFlags;
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 /// La bibliothèque, ou la raison pour laquelle elle ne s'ouvre pas : l'écran la montrera.
 struct Library(Res<Arc<Core>>);
 
-fn show(w: &WebviewWindow) {
-    let _ = w.unminimize();
-    let _ = w.show();
-    let _ = w.set_focus();
+const KEPT: StateFlags = StateFlags::SIZE.union(StateFlags::POSITION).union(StateFlags::MAXIMIZED);
+
+fn serves_phones(app: &AppHandle) -> bool {
+    app.state::<Library>().0.as_ref().is_ok_and(|c| c.serves_phones())
 }
 
 /// Tout ce que l'écran demande passe par ici, sur un fil à part : un disque lent ne fige pas la fenêtre.
@@ -42,11 +48,28 @@ fn answer(app: &AppHandle, core: &Arc<Core>, name: &str, args: &Value) -> Result
         // Ce que Windows montre et que les touches du clavier commandent. Une panne ici n'arrête pas la musique.
         #[cfg(windows)]
         "now_playing" => {
-            if let Some(panel) = app.try_state::<system::Panel>() {
+            if let Some(panel) = &*app.state::<system::Slot>().0.lock().unwrap_or_else(|e| e.into_inner()) {
                 let now = serde_json::from_value(args["now"].clone()).unwrap_or_default();
                 let _ = panel.show(now, |name| core.picture_file(name));
             }
             Ok(Value::Null)
+        }
+        // Ce que seul Windows sait : s'il lance Platine, et s'il laisse entrer l'iPhone.
+        #[cfg(windows)]
+        "phone" => {
+            let mut s = core.call(name, args).map_err(|e| e.0)?;
+            s["startup"] = json!(startup::is_on());
+            s["allowed"] = json!(s["open"] == false || firewall::is_open());
+            Ok(s)
+        }
+        #[cfg(windows)]
+        "phone_allow" => firewall::allow().map(|()| Value::Null),
+        #[cfg(windows)]
+        "set_startup" => startup::set(args["on"] == true).map(|()| Value::Null).map_err(|_| "Windows refuse de changer ce réglage.".into()),
+        "phone_open" | "phone_close" | "phone_invite" => {
+            let r = core.call(name, args).map_err(|e| e.0);
+            tray::sync(app, core.serves_phones());
+            r
         }
         _ => core.call(name, args).map_err(|e| e.0),
     }
@@ -80,41 +103,82 @@ fn keep_errors(dir: &Path, version: String) {
     }));
 }
 
+/// Un iPhone qui écoute n'est pas « quelqu'un devant le PC » : sans cela, Windows s'endormirait au milieu d'un morceau.
+#[cfg(windows)]
+fn stay_awake(core: Arc<Core>) {
+    use windows::Win32::System::Power::{SetThreadExecutionState, ES_SYSTEM_REQUIRED};
+    std::thread::spawn(move || loop {
+        if core.plays_for_phones() {
+            unsafe { SetThreadExecutionState(ES_SYSTEM_REQUIRED) };
+        }
+        std::thread::sleep(std::time::Duration::from_secs(30));
+    });
+}
+
 pub fn run() {
+    #[cfg(windows)]
+    if std::env::args().any(|a| a == firewall::FLAG) {
+        std::process::exit(firewall::write_rule());
+    }
+    #[cfg(windows)]
+    let quiet = |args: &[String]| args.iter().any(|a| a == startup::FLAG);
+    #[cfg(not(windows))]
+    let quiet = |_: &[String]| false;
     let context = tauri::generate_context!();
     #[cfg(windows)]
     system::introduce(&context.config().identifier);
     tauri::Builder::default()
         // Une seule fenêtre : rouvrir Platine montre celle qui est déjà là.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(w) = app.get_webview_window("main") {
-                show(&w);
+        .plugin(tauri_plugin_single_instance::init(move |app, args, _| {
+            if !quiet(&args) {
+                window::open(app);
             }
         }))
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_window_state::Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build())
+        .plugin(tauri_plugin_window_state::Builder::new().with_state_flags(KEPT).build())
         .register_asynchronous_uri_scheme_protocol("musique", |ctx, request, responder| media(ctx.app_handle(), request, responder))
         .invoke_handler(tauri::generate_handler![core])
-        .setup(|app| {
+        .on_window_event(|w, e| {
+            if let WindowEvent::Destroyed = e {
+                // Platine reste peut-être ouvert pour l'iPhone : rien ne doit attendre la fin pour s'enregistrer.
+                let _ = w.app_handle().save_window_state(KEPT);
+                #[cfg(windows)]
+                drop(w.state::<system::Slot>().0.lock().unwrap_or_else(|e| e.into_inner()).take());
+            }
+        })
+        .setup(move |app| {
             let dir = app.path().app_data_dir()?;
             let _ = std::fs::create_dir_all(&dir);
             keep_errors(&dir, app.package_info().version.to_string());
-            app.manage(Library(Core::open(&dir)));
-            // La fenêtre ne naît qu'une fois la bibliothèque ouverte : l'écran la demande aussitôt.
-            let w = WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?.build()?;
             #[cfg(windows)]
-            if let Ok(panel) = system::Panel::new(&w) {
-                app.manage(panel);
+            app.manage(system::Slot::default());
+            let library = Core::open(&dir);
+            if let Ok(core) = &library {
+                let _ = core.resume_phones();
+                #[cfg(windows)]
+                stay_awake(core.clone());
             }
-            // L'écran la montre quand il est prêt. S'il n'y arrive pas, elle s'ouvre quand même.
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs(5));
-                if !w.is_visible().unwrap_or(true) {
-                    show(&w);
+            app.manage(Library(library));
+            let serves = serves_phones(app.handle());
+            tray::sync(app.handle(), serves);
+            if quiet(&std::env::args().collect::<Vec<_>>()) {
+                // Lancé par Windows : pas de fenêtre. Et rien à faire ici si aucun iPhone n'est attendu.
+                if !serves {
+                    std::process::exit(0);
                 }
-            });
-            Ok(())
+                return Ok(());
+            }
+            // La fenêtre ne naît qu'une fois la bibliothèque ouverte : l'écran la demande aussitôt.
+            Ok(window::create(app.handle())?)
         })
-        .run(context)
-        .expect("Platine ne peut pas s'ouvrir");
+        .build(context)
+        .expect("Platine ne peut pas s'ouvrir")
+        .run(|app, event| {
+            // La dernière fenêtre se ferme, mais l'iPhone écoute encore peut-être.
+            if let RunEvent::ExitRequested { code: None, api, .. } = event {
+                if serves_phones(app) {
+                    api.prevent_exit();
+                }
+            }
+        });
 }

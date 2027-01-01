@@ -18,7 +18,7 @@ use std::{
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed},
         Arc, OnceLock,
     },
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 /// Version de la lecture des morceaux. L'augmenter les fait tous relire au prochain lancement.
@@ -45,6 +45,7 @@ struct State {
     running: bool,
     again: bool,
     error: Option<String>,
+    ended: Option<Instant>,
 }
 
 #[derive(Serialize)]
@@ -65,6 +66,10 @@ impl Scan {
     }
     pub fn changed(&self) {
         self.changes.fetch_add(1, Relaxed);
+    }
+    pub fn is_old(&self) -> bool {
+        let s = self.state.lock();
+        !s.running && s.ended.is_none_or(|t| t.elapsed() > Duration::from_secs(60))
     }
     /// Un parcours en cours ne sait pas ce qui vient de changer : il recommencera.
     pub fn redo(&self) {
@@ -95,6 +100,7 @@ pub fn start(core: &Arc<Core>) {
         s.error = error;
         if !std::mem::take(&mut s.again) {
             s.running = false;
+            s.ended = Some(Instant::now());
             break;
         }
     });

@@ -1,13 +1,16 @@
 //! Le cœur de Platine, sans fenêtre : la bibliothèque, les fichiers et l'envoi des morceaux.
-//! L'application Windows s'en sert, les essais aussi, et plus tard le serveur pour l'iPhone.
+//! L'application Windows s'en sert, les essais aussi, et l'iPhone à travers le réseau de la maison.
 mod db;
 mod error;
 mod library;
 mod media;
 mod names;
 mod osu;
+mod phone;
 mod pictures;
+mod proof;
 mod scan;
+mod server;
 mod tags;
 
 pub use error::{Error, Res};
@@ -26,6 +29,7 @@ pub struct Core {
     db: Mutex<rusqlite::Connection>,
     pictures: pictures::Pictures,
     scan: scan::Scan,
+    phones: phone::Phones,
 }
 
 fn now() -> i64 {
@@ -40,13 +44,38 @@ impl Core {
     /// Ouvre la bibliothèque rangée dans ce dossier, ou en commence une.
     pub fn open(dir: &Path) -> Res<Arc<Self>> {
         std::fs::create_dir_all(dir)?;
-        let core = Arc::new(Self { db: Mutex::new(db::open(&dir.join("bibliotheque.db"))?), pictures: pictures::Pictures::new(dir.join("pochettes"))?, scan: Default::default() });
-        Ok(core)
+        let db = db::open(&dir.join("bibliotheque.db"))?;
+        let phones = phone::Phones::load(&db)?;
+        Ok(Arc::new(Self { db: Mutex::new(db), pictures: pictures::Pictures::new(dir.join("pochettes"))?, scan: Default::default(), phones }))
+    }
+
+    /// Rouvre la porte aux iPhone déjà autorisés, si elle était ouverte.
+    pub fn resume_phones(self: &Arc<Self>) -> Res<()> {
+        phone::resume(self)
+    }
+    /// Coupe la musique des iPhone, en partant.
+    pub fn stop_phones(&self) {
+        phone::stop(self);
+    }
+    /// Vrai si des iPhone peuvent se connecter : Platine doit alors rester là, même sans fenêtre.
+    pub fn serves_phones(&self) -> bool {
+        phone::is_open(self)
+    }
+    /// Vrai si un iPhone écoute en ce moment : le PC ne doit pas s'endormir.
+    pub fn plays_for_phones(&self) -> bool {
+        phone::is_listening(self)
     }
 
     /// Cherche ce qui a changé dans les dossiers, en tâche de fond.
     pub fn refresh(self: &Arc<Self>) {
         scan::start(self);
+    }
+
+    /// La même chose, mais pas plus d'une fois par minute.
+    fn refresh_if_old(self: &Arc<Self>) {
+        if self.scan.is_old() {
+            self.refresh();
+        }
     }
 
     /// Tout ce que l'écran peut demander, par son nom.
@@ -67,6 +96,12 @@ impl Core {
             "count_play" => done(library::count_play(self, arg(args, "id")?)?),
             "get_note" => serde_json::to_value(library::get_note(self, &arg::<String>(args, "key")?)?)?,
             "set_note" => done(library::set_note(self, &arg::<String>(args, "key")?, &arg(args, "value")?)?),
+            "phone" => phone::status(self)?,
+            "phone_open" => done(phone::open(self)?),
+            "phone_close" => done(phone::close(self)?),
+            "phone_invite" => done(phone::invite(self)?),
+            "phone_cancel" => done(phone::cancel(self)),
+            "phone_forget" => done(phone::forget(self, &arg::<String>(args, "id")?)?),
             "is_there" => json!(self.path_of(arg(args, "id")?)?.is_file()),
             _ => return Err(Error(format!("Demande inconnue : « {name} »."))),
         })
@@ -75,6 +110,10 @@ impl Core {
     pub fn path_of(&self, id: i64) -> Res<PathBuf> {
         let path: Result<String, _> = self.db.lock().query_row("SELECT path FROM tracks WHERE id = ?", [id], |r| r.get(0));
         path.map(Into::into).map_err(|_| "Ce morceau n'est plus dans la bibliothèque.".into())
+    }
+
+    fn duration_of(&self, id: i64) -> f64 {
+        self.db.lock().query_row("SELECT duration FROM tracks WHERE id = ?", [id], |r| r.get(0)).unwrap_or(0.0)
     }
 
     /// Où une pochette est rangée sur le disque.

@@ -2,12 +2,14 @@
 // Usage : node essais/ecran.mjs [mot pour ne garder que certains essais]
 // Il faut avant : npm run build, et cargo build -p coeur --examples
 import { spawn, spawnSync } from "node:child_process";
+import { createHash, createHmac } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const require = createRequire(import.meta.url);
+const readQr = require("jsqr");
 const { chromium } = (() => {
   try {
     return require("playwright-core");
@@ -340,6 +342,62 @@ await test("artistes et invités", async () => {
   await page.click('.back >> text="Bibliothèque"');
 });
 
+/** Un iPhone imité : il ne sait que ce que le QR code lui a dit. */
+const phone = { id: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE", name: "iPhone de Nora" };
+const sign = (key, ...parts) => createHmac("sha256", key).update(parts.join("\n")).digest();
+async function ask(method, path, body = "") {
+  const t = String(Math.floor(Date.now() / 1000));
+  const s = sign(phone.key, method, path, t, createHash("sha256").update(body).digest("hex")).toString("hex");
+  const r = await fetch(`${phone.base}${path}?a=${phone.id}&t=${t}&s=${s}`, { method, ...(body && { body }) });
+  return { status: r.status, body: await r.json().catch(() => null) };
+}
+
+await test("relier un iPhone", async () => {
+  await nav("Réglages");
+  await page.click("text=Afficher le QR code");
+  // Lu sur une photo de l'écran, comme le ferait l'appareil photo.
+  const photo = async () => {
+    const shot = (await page.locator(".qr").screenshot()).toString("base64");
+    const { w, h, dots } = await page.evaluate(async (shot) => {
+      const i = new Image();
+      i.src = "data:image/png;base64," + shot;
+      await i.decode();
+      const c = Object.assign(document.createElement("canvas"), { width: i.width, height: i.height }).getContext("2d");
+      c.drawImage(i, 0, 0);
+      return { w: i.width, h: i.height, dots: [...c.getImageData(0, 0, i.width, i.height).data] };
+    }, shot);
+    return readQr(new Uint8ClampedArray(dots), w, h)?.data ?? "";
+  };
+  await until("le QR code se lit", async () => (await photo()).startsWith("platine://relier?") || "illisible");
+  const link = new URL((await photo()).replace("platine://relier", "http://x/"));
+  const code = link.searchParams.get("c");
+  same((await page.textContent(".code")).replaceAll("-", ""), code, "le code à recopier :");
+  // Windows n'a pas encore dit oui.
+  await page.click('.warn-box >> role=button[name="Autoriser"]');
+  await until("plus d'avertissement", async () => (await page.locator(".warn-box").count()) === 0);
+  phone.base = `http://127.0.0.1:${link.searchParams.get("p")}`;
+  const time = Math.floor(Date.now() / 1000);
+  const r = await fetch(phone.base + "/relier", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: phone.id, name: phone.name, time, proof: sign(code, "relier", phone.id, phone.name, String(time)).toString("hex") }) });
+  same([r.status, (await r.json()).proof], [200, sign(code, "pc", phone.id).toString("hex")]);
+  phone.key = sign(code, "appareil", phone.id);
+  await toast("iPhone de Nora est relié à ce PC");
+  await page.waitForSelector("text=Connecté maintenant");
+  same(await page.locator(".qr").count(), 0, "le code a disparu :");
+  await page.click("text=Démarrer Platine avec Windows");
+  await until("le réglage est pris", async () => page.locator('role=switch[name=/Démarrer Platine/]').isChecked());
+});
+
+await test("ce que fait l'iPhone se voit sur le PC", async () => {
+  const { tracks } = (await ask("GET", "/bibliotheque")).body;
+  await nav("Favoris");
+  const before = await listed();
+  const t = tracks.find((t) => t.title === "Lierre");
+  same((await ask("POST", "/commande/set_favorite", JSON.stringify({ id: t.id, on: true }))).status, 200);
+  await until("le favori arrive", async () => (await listed()).includes("Lierre") || (await listed()), 8000);
+  same((await ask("POST", "/commande/set_favorite", JSON.stringify({ id: t.id, on: false }))).status, 200);
+  await until("et repart", async () => JSON.stringify(await listed()) === JSON.stringify(before) || (await listed()), 8000);
+});
+
 await test("se retrouve après une fermeture", async () => {
   await open("Cercle lent");
   await row("Spirale").locator(".hit").click();
@@ -365,6 +423,19 @@ await test("se retrouve après une fermeture", async () => {
   same(await page.getAttribute('role=tab[name="Titres"]', "aria-selected"), "true", "l'onglet :");
   await page.click('.hero >> role=button[name="Continuer"]');
   await until("la suite", async () => { const t = await time(); return ((await playing()) && t > at && t < at + 5) || t; });
+});
+
+await test("un iPhone relié le reste, jusqu'à ce qu'on le retire", async () => {
+  same((await ask("GET", "/bibliotheque")).status, 200, "après un redémarrage :");
+  await nav("Réglages");
+  await page.click("text=Laisser mes appareils écouter");
+  await until("la porte est fermée", () => fetch(phone.base).then(() => "ouverte", () => true));
+  await page.click("text=Laisser mes appareils écouter");
+  await until("elle se rouvre", () => ask("GET", "/bibliotheque").then((r) => r.status === 200 || r.status, () => "fermée"));
+  await page.click('role=button[name="Retirer iPhone de Nora"]');
+  await page.click('[role=dialog] >> role=button[name="Retirer"]');
+  await until("il n'est plus dans la liste", async () => (await page.locator("text=iPhone de Nora").count()) === 0);
+  same(await ask("GET", "/bibliotheque"), { status: 401, body: { error: "inconnu", time: (await ask("GET", "/bibliotheque")).body.time } });
 });
 
 await test("fenêtre étroite", async () => {

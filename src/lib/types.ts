@@ -48,6 +48,19 @@ export interface Library {
   aside: Aside;
 }
 
+/** Les iPhone : qui a le droit d'écouter, et le code pour en ajouter un. */
+export interface Phones {
+  open: boolean;
+  /** Faux si ce PC n'est sur aucun réseau. */
+  online: boolean;
+  now: number;
+  invitation: { code: string; link: string; qr: { size: number; path: string } } | null;
+  devices: { id: string; name: string; added: number; seen: number }[];
+  /** Ceux-ci n'existent que sous Windows. */
+  startup?: boolean;
+  allowed?: boolean;
+}
+
 export interface ScanStatus {
   running: boolean;
   listing: boolean;

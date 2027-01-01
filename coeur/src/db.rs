@@ -5,7 +5,7 @@ use rusqlite::{Connection, ErrorCode};
 use std::{fs, path::Path, time::Duration};
 
 /// Les étapes de la base, dans l'ordre. Une étape déjà publiée ne se modifie plus : on en ajoute une.
-const STEPS: [&str; 1] = ["
+const STEPS: [&str; 2] = ["
 CREATE TABLE folders (path TEXT PRIMARY KEY, added INTEGER NOT NULL);
 CREATE TABLE tracks (
   id INTEGER PRIMARY KEY,
@@ -39,6 +39,8 @@ CREATE TABLE playlist_tracks (
   PRIMARY KEY (playlist, position)
 ) WITHOUT ROWID;
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+", "
+CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, key BLOB NOT NULL, added INTEGER NOT NULL, seen INTEGER NOT NULL);
 "];
 
 pub fn open(file: &Path) -> Res<Connection> {

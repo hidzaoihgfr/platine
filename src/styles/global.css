@@ -1478,6 +1478,118 @@ button:disabled {
   border-radius: 13px;
   background: var(--tint);
 }
+/* Relier un iPhone */
+.phone {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 32px;
+  margin-bottom: 16px;
+}
+.phone .about {
+  flex: 1 1 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.phone h2 {
+  font-size: 30px;
+}
+.phone p {
+  max-width: 62ch;
+}
+.phone ol {
+  margin: 0;
+  padding-left: 1.35em;
+  display: grid;
+  gap: 7px;
+  font-size: 16px;
+}
+.qr {
+  flex: none;
+  width: 236px;
+  height: 236px;
+  border-radius: 24px;
+  background: #f6f7fa;
+  box-shadow: 0 0 60px -12px rgba(238, 241, 247, 0.5);
+  animation: arrive 400ms var(--ease);
+}
+.code {
+  color: var(--text);
+  font-weight: 620;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  user-select: text;
+}
+.tile.big {
+  width: 96px;
+  height: 96px;
+  border-radius: 28px;
+}
+.warn {
+  color: var(--warn);
+}
+.warn-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  padding: 14px 16px;
+  border: 1px solid rgba(255, 210, 122, 0.35);
+  border-radius: 16px;
+  background: rgba(255, 210, 122, 0.08);
+}
+.warn-box p {
+  flex: 1 1 260px;
+}
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 4px 0;
+  cursor: pointer;
+}
+.switch input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.switch i {
+  flex: none;
+  position: relative;
+  width: 42px;
+  height: 25px;
+  border: 1px solid var(--line-strong);
+  border-radius: 13px;
+  background: var(--tint);
+  transition: background 200ms var(--ease);
+}
+.switch i::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--text-2);
+  transition: transform 220ms var(--ease), background 200ms;
+}
+.switch input:checked + i {
+  background: var(--white);
+}
+.switch input:checked + i::after {
+  transform: translateX(17px);
+  background: var(--ink);
+}
+.switch input:focus-visible + i {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.switch .by {
+  white-space: normal;
+}
 .names .by.warn {
   color: var(--warn);
 }

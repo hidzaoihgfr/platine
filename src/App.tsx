@@ -10,7 +10,7 @@ import { Sidebar, TitleBar } from "./components/Shell";
 import { isTauri, message } from "./lib/ipc";
 import { artistName } from "./lib/library";
 import { next, position, previous, restore, seek, setVolume, toggle, useCurrent, usePlayer } from "./lib/player";
-import { addFolder, back, go, here, load, rescan, restoreHabits, routeKey, toast, useApp, useNarrow, visit } from "./lib/store";
+import { addFolder, back, go, here, load, rescan, restoreHabits, routeKey, toast, useApp, useNarrow, visit, watch } from "./lib/store";
 import { LibraryPage } from "./pages/Library";
 import { AlbumPage, ArtistPage, FavoritesPage, PlaylistPage, PlaylistsPage } from "./pages/Lists";
 import { SettingsPage } from "./pages/Settings";
@@ -43,6 +43,7 @@ async function open() {
   try {
     await Promise.all([load(), restoreHabits()]);
     await restore();
+    watch();
     if (useApp.getState().folders.length) await rescan();
   } catch (e) {
     useApp.setState({ ready: true });

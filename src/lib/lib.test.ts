@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { clock, count, length, total } from "./format";
+import { ago, clock, count, length, total } from "./format";
 import { build, performers, search, sortAlbums, sortTracks } from "./library";
 import * as Q from "./queue";
 import type { Track } from "./types";
@@ -12,6 +12,11 @@ describe("écrire", () => {
     expect([0, 5, 65, 3600, 3727.9, NaN, Infinity, -1].map(clock)).toEqual(["0:00", "0:05", "1:05", "1:00:00", "1:02:07", "–:––", "–:––", "–:––"]);
     expect([length(0), length(61)]).toEqual(["–:––", "1:01"]);
     expect([10, 60, 1860, 3600, 7500].map(total)).toEqual(["moins d’une minute", "1 min", "31 min", "1 h 00", "2 h 05"]);
+  });
+  test("il y a combien de temps", () => {
+    const now = new Date(2027, 0, 5, 10, 30).getTime();
+    const at = (...d: [number, number, number, number, number]) => ago(new Date(...d).getTime(), now);
+    expect([ago(now, now), ago(now + 9e4, now), at(2027, 0, 5, 10, 18), at(2027, 0, 5, 7, 20), at(2027, 0, 4, 23, 50), at(2027, 0, 3, 9, 0)]).toEqual(["à l’instant", "à l’instant", "il y a 12 min", "il y a 3 h", "hier", "le 3 janvier"]);
   });
   test("nombres", () => expect([count(0, "titre"), count(1, "titre"), count(2, "titre")]).toEqual(["0 titre", "1 titre", "2 titres"]));
 });
