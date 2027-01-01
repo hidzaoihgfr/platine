@@ -61,13 +61,15 @@ jobs:
         run: bash essais/iphone.sh PlatineUITests
       # Le fichier d'installation, sans signature : l'outil du PC la pose, au nom de la personne.
       - name: Platine.ipa
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
         run: |
           cd iphone
           xcodebuild build -project Platine.xcodeproj -scheme Platine -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath ipa CODE_SIGNING_ALLOWED=NO \
             MARKETING_VERSION="$(node -p "require('../package.json').version")" CURRENT_PROJECT_VERSION=${{ github.run_number }} > ipa.txt 2>&1 || (grep -E "error:" ipa.txt | sort -u | head -40; exit 1)
           mkdir -p Payload && cp -R ipa/Build/Products/Release-iphoneos/Platine.app Payload/
           lipo -info Payload/Platine.app/Platine
-          /usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" -c "Print CFBundleShortVersionString" -c "Print MinimumOSVersion" -c "Print UIBackgroundModes" -c "Print NSAppTransportSecurity" -c "Print CFBundleIcons" Payload/Platine.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" -c "Print CFBundleShortVersionString" -c "Print MinimumOSVersion" -c "Print UIBackgroundModes" -c "Print NSAppTransportSecurity" -c "Print CFBundleIcons" Payload/Platine.app/Info.plist || true
+          du -sh Payload/Platine.app; ls Payload/Platine.app
           zip -qry ../Platine.ipa Payload && ls -la ../Platine.ipa
       - uses: actions/upload-artifact@v4
         with:
