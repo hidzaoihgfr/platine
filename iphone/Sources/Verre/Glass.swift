@@ -80,11 +80,19 @@ struct Wide: View {
             .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, 12)
             .foregroundStyle(pearl ? Color.ink : .white)
-            .background { if pearl { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(LinearGradient.pearl).shadow(color: .white.opacity(0.18), radius: 14, y: 6) } }
-            .modifier(When(!pearl) { $0.glass(18) })
+            .modifier(Face(pearl: pearl))
             .contentShape(Rectangle())
         }
         .buttonStyle(Press())
+    }
+}
+
+private struct Face: ViewModifier {
+    let pearl: Bool
+    func body(content: Content) -> some View {
+        if pearl {
+            content.background { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(LinearGradient.pearl).shadow(color: .white.opacity(0.18), radius: 14, y: 6) }
+        } else { content.glass(18) }
     }
 }
 
@@ -110,19 +118,6 @@ struct RoundFace: View {
             .frame(width: size, height: size)
             .glassCircle()
             .contentShape(Circle())
-    }
-}
-
-/// Applique un changement seulement quand il le faut.
-struct When<Changed: View>: ViewModifier {
-    let on: Bool
-    let change: (Content) -> Changed
-    init(_ on: Bool, _ change: @escaping (Content) -> Changed) {
-        self.on = on
-        self.change = change
-    }
-    func body(content: Content) -> some View {
-        if on { change(content) } else { content }
     }
 }
 
