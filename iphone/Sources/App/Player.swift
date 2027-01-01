@@ -62,6 +62,8 @@ final class Player: NSObject, ObservableObject {
     private var watches: [NSKeyValueObservation] = []
     private var ticker: Any?
     private var cut = false
+    /// On place l'aiguille au milieu d'un morceau : le silence est voulu.
+    private var settling = false
 
     init(link: Link, store: Store, downloads: Downloads, covers: Covers, notices: Notices) {
         self.link = link
@@ -79,6 +81,8 @@ final class Player: NSObject, ObservableObject {
         })
         listen()
         obeyKeys()
+        // La musique continue écran verrouillé, et même avec le bouton « silence ».
+        Player.sound.async { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio) }
     }
 
     // MARK: Ce qui joue
@@ -93,7 +97,8 @@ final class Player: NSObject, ObservableObject {
             trace("état \(item.status.rawValue) \(item.error.map { String(describing: $0) } ?? "")")
             if item.status == .failed { Task { @MainActor in self?.broke(item) } }
         }
-        deck.insert(item, after: loaded.last?.item)
+        // À la fin de la file de la platine, même si celui d'avant vient juste d'en sortir.
+        deck.insert(item, after: nil)
         loaded.append(Loaded(key: key, item: item, watch: watch))
     }
 
@@ -149,6 +154,8 @@ final class Player: NSObject, ObservableObject {
                 trace("posé \(mine) : \(t.title)")
                 load(e.key, item)
                 if at > 0 {
+                    settling = true
+                    defer { settling = false }
                     await ready(item)
                     guard mine == turn else { return }
                     if item.status == .readyToPlay { await item.seek(to: CMTime(seconds: at, preferredTimescale: 600)) }
@@ -239,9 +246,11 @@ final class Player: NSObject, ObservableObject {
         guard let to = queue.next(auto: true) else { return finish() }
         queue.at = to
         loaded.removeFirst()
-        guard loaded.first?.key == queue.now?.key, let t = track(queue.now) else { return start() }
-        // La platine est déjà passée au suivant.
+        // Posé trop tard, juste quand l'autre finissait : la platine ne l'a pas pris.
+        guard let next = loaded.first, next.key == queue.now?.key, deck.items().contains(next.item), let t = track(queue.now) else { return start() }
+        // La platine passe toute seule au suivant.
         begin(t)
+        if playing { deck.play() }
         prepareNext()
     }
 
@@ -323,19 +332,38 @@ final class Player: NSObject, ObservableObject {
     private func look() {
         let wait = playing && deck.timeControlStatus == .waitingToPlayAtSpecifiedRate
         trace("son \(deck.timeControlStatus.rawValue) \(deck.reasonForWaitingToPlay?.rawValue ?? "") veut \(playing) posés \(loaded.count) sur \(deck.items().count)")
+        if playing, deck.timeControlStatus == .paused, !loaded.isEmpty, !settling { nudge() }
         guard wait != waiting, !loaded.isEmpty else { return }
         waiting = wait
         tell()
         guard wait else { return }
         let mine = turn, t = current
         Task {
-            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            // iOS hésite parfois longtemps alors que le début du morceau est déjà là : on joue sans attendre.
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard mine == turn, waiting, playing else { return }
+            if let i = deck.currentItem, i.status == .readyToPlay, !i.loadedTimeRanges.isEmpty {
+                trace("sans attendre : \(t?.title ?? "")")
+                deck.playImmediately(atRate: 1)
+            }
+            try? await Task.sleep(nanoseconds: 6_500_000_000)
             guard mine == turn, waiting, playing, let t, t.id == current?.id, !downloads.has(t.id) else { return }
             // Trop long : le PC s'est endormi, ou a changé d'adresse.
             trace("trop long : \(t.title), \(deck.reasonForWaitingToPlay?.rawValue ?? ""), tampon \(deck.currentItem?.loadedTimeRanges.count ?? -1), prêt \(deck.currentItem?.status.rawValue ?? -1)")
             if await link.find() {
                 if mine == turn, waiting { start(at: time.position) }
             } else if mine == turn { lost() }
+        }
+    }
+
+    /// La musique devrait jouer, et la platine est à l'arrêt : personne ne l'a demandé.
+    private func nudge() {
+        let mine = turn
+        Task {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard mine == turn, playing, !settling, !loaded.isEmpty, deck.timeControlStatus == .paused else { return }
+            trace("relancé : \(current?.title ?? "")")
+            deck.play()
         }
     }
 
@@ -443,11 +471,9 @@ final class Player: NSObject, ObservableObject {
 
     // MARK: Le son de l'iPhone
 
-    private func wakeSound() {
-        let s = AVAudioSession.sharedInstance()
-        try? s.setCategory(.playback, mode: .default, policy: .longFormAudio)
-        try? s.setActive(true)
-    }
+    /// À part : iOS peut prendre son temps, et l'écran ne doit pas l'attendre.
+    private nonisolated static let sound = DispatchQueue(label: "son", qos: .userInitiated)
+    private func wakeSound() { Player.sound.async { try? AVAudioSession.sharedInstance().setActive(true) } }
 
     private func listen() {
         func on(_ name: Notification.Name, _ f: @escaping @MainActor (Notification) -> Void) {

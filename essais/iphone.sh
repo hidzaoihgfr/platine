@@ -1,27 +1,39 @@
 #!/bin/bash
-# Essaie l'appli dans un iPhone simulé, sur un Mac. Usage : essais/iphone.sh <PlatineTests | PlatineUITests>
+# Essaie l'appli dans un iPhone simulé, sur un Mac. Usage : essais/iphone.sh <logique | parcours | vitesse>
 # Il faut avant : xcodebuild build-for-testing, cargo build -p coeur --examples, et IPHONE, l'identifiant du simulateur.
 set -u
 cd "$(dirname "$0")/.."
 mkdir -p photos
-if [ "$1" = PlatineUITests ]; then
+case "$1" in
+  logique) only=PlatineTests ;;
+  parcours) only=PlatineUITests ;;
+  vitesse) only=PlatineTests/VitesseTests ;;
+  *) echo "logique, parcours ou vitesse ?"; exit 2 ;;
+esac
+
+if [ "$1" != logique ]; then
   # Le vrai serveur du PC, avec une petite bibliothèque inventée.
   home=$(mktemp -d)
   target/debug/examples/musique "$home/Musique"
   target/debug/examples/banc 4990 "$home/donnees" dist "$home/Musique" > /dev/null &
-  trap 'kill %1 2>/dev/null' EXIT
+  # Entre l'iPhone et le PC, quelqu'un qui note ce qui passe.
+  python3 essais/temoin.py 4600 4533 > temoin.txt 2>&1 &
+  trap 'kill %1 %2 2>/dev/null' EXIT
   sleep 1
   curl -s -d "{\"path\":\"$home/Musique\"}" http://127.0.0.1:4990/commande/add_folder
   echo
   xcrun simctl bootstatus "$IPHONE" -b > /dev/null
   xcrun simctl status_bar "$IPHONE" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 2>/dev/null
+  export TEST_RUNNER_BANC=http://127.0.0.1:4990 TEST_RUNNER_PHOTOS="$PWD/photos"
 fi
-TEST_RUNNER_BANC=http://127.0.0.1:4990 TEST_RUNNER_PHOTOS="$PWD/photos" \
-  xcodebuild test-without-building -project iphone/Platine.xcodeproj -scheme Platine -destination "id=$IPHONE" -derivedDataPath iphone/build -only-testing:"$1" > "essais-$1.txt" 2>&1
+
+xcodebuild test-without-building -project iphone/Platine.xcodeproj -scheme Platine -destination "id=$IPHONE" -derivedDataPath iphone/build -only-testing:"$only" > "essais-$1.txt" 2>&1
 code=$?
-grep -vE "^ +t = |^ +nn " "essais-$1.txt" | grep -E "MESURE|error:|Test Case.*(failed|passed)|Executed|ÉCRAN|^ .*(label|identifier)" | cut -c1-300 | head -220
+grep -vE "^ +t = |^ +nn " "essais-$1.txt" | grep -E "MESURE|VITESSE|error:|Test Case.*(failed|passed|skipped)|Executed|ÉCRAN|^ .*(label|identifier)" | cut -c1-300 | head -260
 [ $code = 0 ] || tail -20 "essais-$1.txt"
-if [ "$1" = PlatineUITests ]; then
+
+[ "$1" = vitesse ] && sed 's/^/TEMOIN|/' temoin.txt | head -200
+if [ "$1" = parcours ]; then
   echo "--- Ce que le lecteur a vécu"
   xcrun simctl spawn "$IPHONE" log show --style compact --last 20m --predicate 'subsystem == "app.musique.iphone"' 2>/dev/null | sed -E 's/^[0-9-]+ ([0-9:.]+) .*lecteur\] /LECTEUR|\1 /' | grep "^LECTEUR" | cut -c1-260 | tail -400
 fi

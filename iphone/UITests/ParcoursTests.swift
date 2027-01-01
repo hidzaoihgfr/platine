@@ -106,6 +106,7 @@ final class ParcoursTests: XCTestCase {
         photo("1-accueil")
 
         // Sans appareil photo : le code se tape, et le PC se trouve tout seul.
+        let known = ((try pc("phone") as? [String: Any])?["devices"] as? [Any])?.count ?? 0
         tap("Entrer un code à la main")
         let code = try XCTUnwrap(try invitation()["code"] as? String)
         let field = app.textFields["Code"]
@@ -119,7 +120,7 @@ final class ParcoursTests: XCTestCase {
         until("les pochettes") { usleep(700_000); return true }
         photo("3-musique")
         let devices = (try pc("phone") as? [String: Any])?["devices"] as? [[String: Any]]
-        XCTAssertEqual(devices?.count, 1)
+        XCTAssertEqual(devices?.count, known + 1)
 
         // Un album s'enchaîne tout seul : MP3, FLAC, puis Vorbis, que l'iPhone ne sait pas lire sans aide.
         album.tap()

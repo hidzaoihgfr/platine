@@ -54,14 +54,19 @@ jobs:
           echo "appli : $SECONDS s"
           wait
           tail -1 ../cargo.txt
+      # Un envoi dont le message contient « [mesure] » ne fait que chronométrer la lecture.
+      - name: La vitesse
+        if: ${{ contains(github.event.head_commit.message, '[mesure]') }}
+        run: bash essais/iphone.sh vitesse
       - name: La logique
-        run: bash essais/iphone.sh PlatineTests
+        if: ${{ !contains(github.event.head_commit.message, '[mesure]') }}
+        run: bash essais/iphone.sh logique
       - name: L'appli, comme dans une main
-        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
-        run: bash essais/iphone.sh PlatineUITests
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' && !contains(github.event.head_commit.message, '[mesure]') }}
+        run: bash essais/iphone.sh parcours
       # Le fichier d'installation, sans signature : l'outil du PC la pose, au nom de la personne.
       - name: Platine.ipa
-        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' && !contains(github.event.head_commit.message, '[mesure]') }}
         run: |
           cd iphone
           xcodebuild build -project Platine.xcodeproj -scheme Platine -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath ipa CODE_SIGNING_ALLOWED=NO \
@@ -72,6 +77,7 @@ jobs:
           du -sh Payload/Platine.app; ls Payload/Platine.app
           zip -qry ../Platine.ipa Payload && ls -la ../Platine.ipa
       - uses: actions/upload-artifact@v4
+        if: ${{ !contains(github.event.head_commit.message, '[mesure]') }}
         with:
           name: Platine pour iPhone
           path: Platine.ipa
