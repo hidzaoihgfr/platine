@@ -90,6 +90,13 @@ final class Incoming: NSObject, Bytes, URLSessionDataDelegate {
     /// Là où le morceau se range, une fois entier.
     static func place(_ t: Track) -> URL { folder.appendingPathComponent("\(t.id)-\(t.size).\(t.kind)") }
 
+    #if DEBUG
+    /// Pour les essais : tout doit revenir du PC.
+    static func empty() {
+        for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] { try? FileManager.default.removeItem(at: f) }
+    }
+    #endif
+
     /// Les derniers écoutés restent à portée. Les plus anciens laissent la place.
     private static func tidy() {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]

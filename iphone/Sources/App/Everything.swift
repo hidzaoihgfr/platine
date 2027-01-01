@@ -60,6 +60,7 @@ final class Everything {
             Secrets.write(nil)
             for k in UserDefaults.standard.dictionaryRepresentation().keys { UserDefaults.standard.removeObject(forKey: k) }
         }
+        if CommandLine.arguments.contains("--neuf") || CommandLine.arguments.contains("--relire") { Incoming.empty() }
         watchScreen()
         #endif
         link = Link()

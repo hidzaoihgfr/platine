@@ -91,7 +91,7 @@ jobs:
             MARKETING_VERSION="$(node -p "require('../package.json').version")" CURRENT_PROJECT_VERSION=${{ github.run_number }} > ipa.txt 2>&1 || (grep -E "error:" ipa.txt | sort -u | head -40; exit 1)
           mkdir -p Payload && cp -R ipa/Build/Products/Release-iphoneos/Platine.app Payload/
           lipo -info Payload/Platine.app/Platine
-          /usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" -c "Print CFBundleShortVersionString" -c "Print MinimumOSVersion" -c "Print UIBackgroundModes" -c "Print NSAppTransportSecurity" -c "Print CFBundleIcons" Payload/Platine.app/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" -c "Print CFBundleShortVersionString" -c "Print MinimumOSVersion" -c "Print UIDeviceFamily" -c "Print UIBackgroundModes" -c "Print NSAppTransportSecurity" -c "Print CFBundleIcons" Payload/Platine.app/Info.plist || true
           du -sh Payload/Platine.app; ls Payload/Platine.app
           zip -qry ../Platine.ipa Payload && ls -la ../Platine.ipa
       - uses: actions/upload-artifact@v4
