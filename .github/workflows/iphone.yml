@@ -28,9 +28,11 @@ jobs:
       - name: Relire le code
         run: |
           cd iphone
-          xcrun --sdk iphonesimulator swiftc -typecheck -swift-version 5 -target "$(uname -m)-apple-ios16.0-simulator" -module-name Platine \
-            -import-objc-header Sources/Platine-Bridging-Header.h $(find Sources -name '*.swift') > relecture.txt 2>&1 || (grep -E "error:" relecture.txt | sort -u | head -80; exit 1)
-          grep -E "warning:" relecture.txt | sort -u | head -30 || true
+          # Les essais aussi, comme s'ils faisaient partie de l'appli.
+          P=$(xcrun --sdk iphonesimulator --show-sdk-platform-path)/Developer
+          xcrun --sdk iphonesimulator swiftc -typecheck -F "$P/Library/Frameworks" -I "$P/usr/lib" -swift-version 5 -target "$(uname -m)-apple-ios16.0-simulator" -module-name Platine \
+            -import-objc-header Sources/Platine-Bridging-Header.h $(find Sources Tests UITests -name '*.swift') > relecture.txt 2>&1 || (grep -E "error:" relecture.txt | sort -u | head -80; exit 1)
+          grep -E "warning:" relecture.txt | grep -v "part of module" | sort -u | head -30 || true
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:

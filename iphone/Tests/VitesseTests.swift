@@ -46,8 +46,9 @@ final class VitesseTests: XCTestCase {
         bench = b
         try? AVAudioSession.sharedInstance().setCategory(.playback)
         _ = try? await pc("phone_invite")
-        let i = try XCTUnwrap((try await pc("phone")["invitation"] as? [String: Any])?["link"] as? String)
-        let invitation = try XCTUnwrap(Invitation(URL(string: i)!))
+        let phone = try await pc("phone")
+        let link = try XCTUnwrap((phone["invitation"] as? [String: Any])?["link"] as? String)
+        let invitation = try XCTUnwrap(Invitation(URL(string: link)!))
         let t = String(Int(Date().timeIntervalSince1970))
         var r = URLRequest(url: URL(string: "http://127.0.0.1:\(invitation.port)/relier")!)
         r.httpMethod = "POST"
