@@ -1,8 +1,9 @@
 # Platine
 
-Ta musique, rangée sur ton PC, dans une appli à toi : albums, artistes, favoris, playlists. Sans compte, sans pub, sans internet.
+Ta musique, rangée sur ton PC, dans une appli à toi, et sur ton iPhone : albums, artistes, favoris, playlists. Sans compte, sans pub, sans internet.
 
-**[Télécharger Platine pour Windows](https://github.com/hidzaoihgfr/platine/releases/latest/download/Platine-setup.exe)**. Windows prévient que l'appli n'est pas signée : « Informations complémentaires », puis « Exécuter quand même ».
+- **[Télécharger Platine pour Windows](https://github.com/hidzaoihgfr/platine/releases/latest/download/Platine-setup.exe)**. Windows prévient que l'appli n'est pas signée : « Informations complémentaires », puis « Exécuter quand même ».
+- **[Télécharger Platine pour iPhone](https://github.com/hidzaoihgfr/platine/releases/latest/download/Platine.ipa)**, puis suis [ces étapes](#sur-liphone).
 
 « Platine » est un nom provisoire.
 
@@ -14,6 +15,18 @@ Ta musique, rangée sur ton PC, dans une appli à toi : albums, artistes, favori
 - **Un fichier renommé ou déplacé** garde ses favoris et ses playlists. Un disque débranché aussi.
 - **Les chansons d'osu!** : ajoute le dossier `Songs`. Chaque chanson arrive avec son titre et son image, sans les bruitages.
 - **Au clavier :** Espace, Ctrl + flèches, Ctrl + F… La liste est dans les réglages. Les touches de musique marchent aussi.
+
+## Sur l'iPhone
+
+C'est gratuit : ton identifiant Apple suffit. Il faut un câble la première fois, et iOS 16 ou plus récent.
+
+1. Sur le PC, installe [Sideloadly](https://sideloadly.io), puis iTunes et iCloud avec les liens de sa page : les versions du Microsoft Store ne conviennent pas.
+2. Télécharge **[Platine.ipa](https://github.com/hidzaoihgfr/platine/releases/latest/download/Platine.ipa)**.
+3. Branche l'iPhone et touche « Se fier ». Dans Sideloadly, dépose `Platine.ipa`, tape ton identifiant Apple, garde le renouvellement automatique (« automatic app refresh ») activé, puis clique sur « Start ».
+4. Sur l'iPhone, active **Réglages › Confidentialité et sécurité › Mode développeur**. Puis, dans **Réglages › Général › VPN et gestion de l'appareil**, fais confiance à ton identifiant.
+5. Dans Platine sur le PC : **Réglages › Afficher le QR code**. Ouvre Platine sur l'iPhone, et scanne-le.
+
+Apple ne laisse vivre ces applis que sept jours, et trois à la fois. Sideloadly les renouvelle tout seul quand le PC est allumé et que l'iPhone est sur le même Wi-Fi : dans iTunes, coche « Synchroniser avec cet iPhone en Wi-Fi ». Ce n'est pas un outil d'Apple : si tu préfères ne pas lui confier ton identifiant habituel, crées-en un rien que pour lui.
 
 ## Comment c'est fait
 
