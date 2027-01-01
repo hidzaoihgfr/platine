@@ -304,6 +304,16 @@ fn survives_a_restart() {
     assert!(!third.serves_phones());
 }
 
+/// Un autre programme s'installe à cette porte, dès que Platine l'a lâchée.
+fn take(door: u16) -> std::net::TcpListener {
+    (0..100)
+        .find_map(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            std::net::TcpListener::bind(("0.0.0.0", door)).ok()
+        })
+        .expect("la porte ne se libère pas")
+}
+
 #[test]
 fn another_program_at_the_door() {
     let pc = Pc::new();
@@ -311,7 +321,7 @@ fn another_program_at_the_door() {
     let door = pc.call("phone", json!({}))["port"].as_u64().unwrap() as u16;
     pc.core.stop_phones();
     // Il part de lui-même peu après : Platine attend, et retrouve sa place.
-    let taken = std::net::TcpListener::bind(("0.0.0.0", door)).unwrap();
+    let taken = take(door);
     let leaves = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(250));
         drop(taken);
@@ -322,7 +332,7 @@ fn another_program_at_the_door() {
     assert_eq!(p.get("/bibliotheque", &[]).status, 200);
     // Il reste : Platine prend une porte voisine, que l'iPhone essaiera aussi.
     pc.core.stop_phones();
-    let _taken = std::net::TcpListener::bind(("0.0.0.0", door)).unwrap();
+    let _taken = take(door);
     pc.core.resume_phones().unwrap();
     let next = pc.call("phone", json!({}))["port"].as_u64().unwrap() as u16;
     assert!(next != door && (4533..4543).contains(&next), "{next}");
