@@ -306,9 +306,14 @@ final class Player: NSObject, ObservableObject {
         }
     }
 
+    /// Téléchargé, ou écouté il y a peu et encore là.
+    private func isHere(_ id: Int) -> Bool {
+        downloads.has(id) || store.index.byId[id].map { FileManager.default.fileExists(atPath: Incoming.place($0).path) } ?? false
+    }
+
     /// Le PC ne répond plus : on continue avec ce qui est sur l'iPhone, s'il y en a dans la file.
     private func lost() {
-        if let to = queue.entries.indices.first(where: { $0 > queue.at && downloads.has(queue.entries[$0].id) }) {
+        if let to = queue.entries.indices.first(where: { $0 > queue.at && isHere(queue.entries[$0].id) }) {
             notices.say("Ton PC ne répond plus : on continue avec ce qui est sur l’iPhone.", bad: true)
             queue.at = to
             start()

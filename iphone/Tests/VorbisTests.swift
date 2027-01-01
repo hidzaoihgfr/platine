@@ -20,7 +20,11 @@ final class VorbisTests: XCTestCase {
         let seconds = Double(w.size - 44) / Double(n(28))
         XCTAssertEqual(seconds, 2, accuracy: 0.1)
         // Un vrai son, pas du silence.
-        let loud = stride(from: 44, to: all.count - 1, by: 2).lazy.map { abs(Int(Int16(truncatingIfNeeded: Int(all[$0]) | Int(all[$0 + 1]) << 8))) }.max()!
+        var loud = 0
+        for i in stride(from: 44, to: all.count - 1, by: 2) {
+            let sample = Int16(truncatingIfNeeded: Int(all[i]) | Int(all[i + 1]) << 8)
+            loud = max(loud, abs(Int(sample)))
+        }
         XCTAssertGreaterThan(loud, 500)
     }
 

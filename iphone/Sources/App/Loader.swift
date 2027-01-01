@@ -7,7 +7,7 @@ protocol Bytes: AnyObject {
     /// Ce que c'est, dans les mots d'Apple.
     var type: String { get }
     /// Au plus `count` octets. Rien : pas encore arrivés.
-    func read(from: Int, count: Int) throws -> Data?
+    func take(from: Int, count: Int) throws -> Data?
     /// Plus personne n'écoute.
     func abandon()
 }
@@ -15,10 +15,7 @@ extension Bytes { func abandon() {} }
 
 extension VorbisWave: Bytes {
     var type: String { AVFileType.wav.rawValue }
-    func read(from: Int, count: Int) throws -> Data? {
-        let d: Data = read(from: from, count: count)
-        return d
-    }
+    func take(from: Int, count: Int) -> Data? { read(from: from, count: count) }
 }
 
 /// Donne un morceau au lecteur d'Apple, au fur et à mesure qu'il le demande.
@@ -56,7 +53,7 @@ final class Loader: NSObject, AVAssetResourceLoaderDelegate {
         let at = Int(d.currentOffset)
         guard at < end else { return request.finishLoading() }
         do {
-            guard let piece = try source.read(from: at, count: min(256 * 1024, end - at)), !piece.isEmpty else {
+            guard let piece = try source.take(from: at, count: min(256 * 1024, end - at)), !piece.isEmpty else {
                 // Le PC n'a pas encore envoyé jusque-là.
                 return queue.asyncAfter(deadline: .now() + 0.015) { [weak self] in self?.feed(request, given: given) }
             }
@@ -129,7 +126,7 @@ final class Incoming: NSObject, Bytes, URLSessionDataDelegate {
         if !lock.withLock({ done }) { session?.invalidateAndCancel() }
     }
 
-    func read(from: Int, count: Int) throws -> Data? {
+    func take(from: Int, count: Int) throws -> Data? {
         try lock.withLock {
             let n = min(count, here - from)
             if n <= 0 {
