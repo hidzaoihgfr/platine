@@ -5,3 +5,8 @@ src-tauri/gen/schemas
 *.log
 *.tsbuildinfo
 essais/resultats
+
+# Le projet Xcode se fabrique : iphone/project.yml
+iphone/*.xcodeproj
+iphone/build
+iphone/Info.plist

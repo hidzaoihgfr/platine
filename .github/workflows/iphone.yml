@@ -1,0 +1,31 @@
+name: iPhone
+
+# L'appli iPhone est compilée et essayée sur un Mac de GitHub, dans un simulateur d'iPhone.
+on:
+  push:
+    paths: ["iphone/**", "coeur/**", ".github/workflows/iphone.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ce Mac
+        run: |
+          sw_vers; xcodebuild -version; ls /Applications | grep -i xcode; xcrun simctl list runtimes; xcrun simctl list devices available | grep -i iphone | head -20; which xcodegen cargo brew; cargo --version
+      - run: brew install xcodegen
+      - run: cd iphone && xcodegen generate
+      - name: Essais
+        run: |
+          cd iphone
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if 'iPhone' in x['name'] and 'Pro' in x['name']][-1])")
+          xcodebuild test -project Platine.xcodeproj -scheme Platine -destination "id=$id" -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | tee essais.txt | grep -E "FORMAT|error:|warning: |Test Case|TEST|Executed" || (tail -60 essais.txt; exit 1)
