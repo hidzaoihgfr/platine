@@ -66,6 +66,12 @@ final class VitesseTests: XCTestCase {
                 let long = AVPlayerItem(url: direct)
                 long.preferredForwardBufferDuration = 90
                 await measure("comme l'appli", kind, long)
+                let t0 = Date()
+                let incoming = try Incoming(t, from: signed(invitation.port, path))
+                await measure("d'un coup, dès les premiers octets", kind, AVPlayerItem(asset: Loader.asset(incoming, kind: kind)))
+                let whole = try await incoming.whole()
+                print("VITESSE|arrivé en entier|\(kind)|\(Int(Date().timeIntervalSince(t0) * 1000)) ms|\(t.size) octets")
+                XCTAssertEqual(try Data(contentsOf: whole).count, t.size)
                 await measure("sans avance demandée", kind, AVPlayerItem(url: signed(invitation.port, path)))
                 await measure("sans attendre", kind, AVPlayerItem(url: signed(invitation.port, path)), waits: false)
                 await measure("durée exacte", kind, AVPlayerItem(asset: AVURLAsset(url: signed(invitation.port, path), options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])))

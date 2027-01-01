@@ -197,44 +197,34 @@ final class Player: NSObject, ObservableObject {
 
     /// Un morceau prêt à poser sur la platine : depuis l'iPhone s'il y est, depuis le PC sinon.
     private func make(_ t: Track) async throws -> AVPlayerItem {
-        let asset: AVURLAsset
-        if t.kind == "ogg" || t.kind == "oga" {
-            let file = try await whole(t)
-            // Un .ogg contient parfois de l'Opus, que l'iPhone lit tout seul.
-            asset = await Task.detached(priority: .userInitiated) { WaveLoader.asset(file) }.value ?? AVURLAsset(url: file)
-        } else if let file = downloads.file(t.id) {
-            asset = AVURLAsset(url: file)
-        } else {
-            asset = AVURLAsset(url: try await address(t))
-        }
-        let item = AVPlayerItem(asset: asset)
+        let item = AVPlayerItem(asset: try await asset(t))
         // Un peu d'avance : la musique continue si le Wi-Fi a un trou.
         item.preferredForwardBufferDuration = 90
         return item
+    }
+
+    private func asset(_ t: Track) async throws -> AVURLAsset {
+        let vorbis = t.kind == "ogg" || t.kind == "oga"
+        let near = Incoming.place(t)
+        var file = downloads.file(t.id) ?? (FileManager.default.fileExists(atPath: near.path) ? near : nil)
+        if file == nil {
+            // Trop gros pour arriver d'un coup : un mix de plusieurs heures se lit au fil du Wi-Fi.
+            if t.size > 120_000_000, !vorbis { return AVURLAsset(url: try await address(t)) }
+            let incoming = try Incoming(t, from: try await address(t))
+            if !vorbis { return Loader.asset(incoming, kind: t.kind) }
+            // Le décodeur a besoin du fichier entier. Il est petit : il arrive vite.
+            file = try await withTaskCancellationHandler { try await incoming.whole() } onCancel: { incoming.abandon() }
+        }
+        guard let file else { throw Trouble.away }
+        // Un .ogg contient parfois de l'Opus, que l'iPhone lit tout seul.
+        if vorbis, let wave = await Task.detached(priority: .userInitiated, operation: { VorbisWave(file) }).value { return Loader.asset(wave, kind: "wav") }
+        return AVURLAsset(url: file)
     }
 
     private func address(_ t: Track) async throws -> URL {
         if link.state != .connected, await !link.find() { throw Trouble.away }
         guard let url = link.address("/audio/\(t.id).\(t.kind)") else { throw Trouble.away }
         return url
-    }
-
-    /// Le décodeur Vorbis a besoin du fichier entier. Il est petit : il arrive d'un coup, et les derniers restent à portée.
-    private func whole(_ t: Track) async throws -> URL {
-        if let file = downloads.file(t.id) { return file }
-        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Vorbis", isDirectory: true)
-        let to = dir.appendingPathComponent("\(t.id)-\(t.size).\(t.kind)")
-        if FileManager.default.fileExists(atPath: to.path) { return to }
-        let (tmp, r) = try await URLSession.shared.download(from: try await address(t))
-        guard (r as? HTTPURLResponse)?.statusCode == 200 else { throw Trouble.said("") }
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let old = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
-            .map { ($0, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) }
-            .sorted { $0.1 > $1.1 }
-        for (f, _) in old.dropFirst(15) { try? FileManager.default.removeItem(at: f) }
-        try? FileManager.default.removeItem(at: to)
-        try FileManager.default.moveItem(at: tmp, to: to)
-        return to
     }
 
     // MARK: Les fins et les pannes
