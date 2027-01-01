@@ -179,16 +179,19 @@ await test("choisir un dossier dans la fenêtre de Windows", async () => {
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, string l);
         [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+        [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
         [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
       }
 "@
     for ($i = 0; $i -lt 40; $i++) { $h = [Win]::FindWindow("#32770", "Choisis ton dossier de musique"); if ($h -ne 0) { break }; Start-Sleep -Milliseconds 250 }
     if ($h -eq 0) { "fenêtre introuvable"; exit }
     Start-Sleep -Milliseconds 800
-    $edit = [Win]::FindWindowEx($h, 0, "Edit", $null)
+    $edit = [Win]::FindWindowEx($h, 0, "Edit", [NullString]::Value)
+    if ($edit -eq 0) { "champ du dossier introuvable"; exit }
     [Win]::SendMessage($edit, 0x000C, 0, '${music.replace(/'/g, "''")}') | Out-Null
-    [Win]::PostMessage($h, 0x0111, 1, [Win]::GetDlgItem($h, 1)) | Out-Null
-    "ok"`);
+    # La première fois, la fenêtre entre dans le dossier ; la suivante, elle le choisit.
+    for ($i = 0; $i -lt 6 -and [Win]::IsWindow($h); $i++) { [Win]::PostMessage($h, 0x0111, 1, [Win]::GetDlgItem($h, 1)) | Out-Null; Start-Sleep -Milliseconds 900 }
+    if ([Win]::IsWindow($h)) { "la fenêtre reste ouverte" } else { "ok" }`);
   if (found !== "ok") throw new Error(found);
   await page.waitForSelector(".toast >> text=Ce dossier est déjà dans ta bibliothèque.");
 });
