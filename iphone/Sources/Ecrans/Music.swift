@@ -24,6 +24,8 @@ struct MusicScreen: View {
     @AppStorage("tri titres") private var trackSort = TrackSort.recent
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var link: Link
+    @State private var albums = Memo<[Album]>()
+    @State private var tracks = Memo<[Track]>()
 
     var body: some View {
         Page(refresh: true) {
@@ -38,9 +40,9 @@ struct MusicScreen: View {
                 Empty(icon: "music.note", title: "Aucun morceau", text: "Ajoute un dossier de musique dans Platine, sur ton PC.")
             } else {
                 switch part {
-                case .albums: AlbumsPart(albums: albumSort(store.index.albums))
+                case .albums: AlbumsPart(albums: albums("\(store.revision) \(albumSort)") { albumSort(store.index.albums) })
                 case .artists: ArtistsPart()
-                case .tracks: TracksPart(tracks: Index.sort(store.index.byId.values.sorted { $0.id < $1.id }, trackSort))
+                case .tracks: TracksPart(tracks: tracks("\(store.revision) \(trackSort)") { Index.sort(Array(store.index.byId.values), trackSort) })
                 case .favorites: FavoritesPart()
                 case .playlists: PlaylistsPart()
                 }

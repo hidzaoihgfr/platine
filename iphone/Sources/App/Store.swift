@@ -23,10 +23,23 @@ final class Notices: ObservableObject {
     func close() { now = nil }
 }
 
+/// Retient le dernier résultat : refaire un long rangement à chaque battement de l'écran ralentirait tout.
+final class Memo<Value> {
+    private var last: (key: String, value: Value)?
+    func callAsFunction(_ key: String, _ make: () -> Value) -> Value {
+        if let last, last.key == key { return last.value }
+        let v = make()
+        last = (key, v)
+        return v
+    }
+}
+
 /// La bibliothèque vue d'ici : ce que le PC a dit, et ce qu'il ne sait pas encore.
 @MainActor
 final class Store: ObservableObject {
-    @Published private(set) var index = Index()
+    @Published private(set) var index = Index() { didSet { revision += 1 } }
+    /// Change avec la bibliothèque : dit quand refaire un long rangement.
+    private(set) var revision = 0
     @Published private(set) var playlists: [Playlist] = []
     /// Les favoris, le dernier d'abord.
     @Published private(set) var liked: [Track] = []
