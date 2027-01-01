@@ -58,7 +58,7 @@ jobs:
           Set-ItemProperty $reg "platine.exe" "--remote-debugging-port=9222 --remote-allow-origins=*"
           $setup = Get-Item target/release/bundle/nsis/*-setup.exe
           Start-Process $setup -ArgumentList '/S' -Wait
-          node essais/windows.mjs "$env:LOCALAPPDATA\Platine\platine.exe"
+          node essais/windows.mjs "$env:LOCALAPPDATA\Platine\platine.exe" $setup.FullName
 
       - uses: actions/upload-artifact@v4
         with:

@@ -1,15 +1,15 @@
 // Lance la vraie application Windows et la pilote dans sa vraie fenêtre : ce que le navigateur des autres essais ne peut pas prouver.
-// Usage : node essais/windows.mjs <platine.exe>
+// Usage : node essais/windows.mjs <platine.exe installé> [son installateur, pour essayer la mise à jour]
 // Il faut avant : cargo build -p coeur --examples. Le dossier des données est effacé au début : jamais sur un PC qui sert.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, createHmac } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const { chromium } = createRequire(import.meta.url)("playwright-core");
-const [exe] = process.argv.slice(2);
+const [exe, setup] = process.argv.slice(2);
 if (!process.env.CI) {
   console.log("Cet essai efface la bibliothèque de Platine : il ne se lance que sur une machine d'essai (CI=1).");
   process.exit(2);
@@ -346,6 +346,45 @@ await test("sans iPhone à attendre, fermer ferme vraiment", async () => {
   launch("--discret");
   await until("reparti aussitôt", async () => ended === 0 || ended);
   ended = null;
+});
+if (setup) await test("la mise à jour depuis la toute première version", async () => {
+  const entry = () => ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Platine' -ErrorAction SilentlyContinue).DisplayVersion");
+  // Désinstaller enlève le programme, et laisse la bibliothèque.
+  execFileSync(join(dirname(exe), "uninstall.exe"), ["/S"]);
+  await until("désinstallée", async () => (!existsSync(exe) && entry() === "") || "elle est encore là", 30000);
+  if (!existsSync(join(data, "bibliotheque.db"))) throw new Error("la bibliothèque est partie aussi");
+  rmSync(data, { recursive: true, force: true });
+
+  const first = join(tmpdir(), "platine-0.1.0.exe");
+  writeFileSync(first, Buffer.from(await (await fetch("https://github.com/hidzaoihgfr/platine/releases/download/v0.1.0/Platine-setup.exe")).arrayBuffer()));
+  execFileSync(first, ["/S"]);
+  const before = entry();
+  await start();
+  await page.waitForSelector("text=Où est ta musique ?");
+  await core("add_folder", { path: music });
+  await page.reload();
+  await page.waitForSelector("text=6 albums", { timeout: 20000 });
+  const ids = (await core("library")).tracks.slice(0, 3).map((t) => t.id);
+  await core("set_favorite", { id: ids[1], on: true });
+  await core("create_playlist", { name: "Pour l'été", tracks: [ids[2], ids[0]] });
+  const old = await core("library");
+
+  // La nouvelle s'installe pendant que l'ancienne tourne encore.
+  execFileSync(setup, ["/S"]);
+  await until("l'ancienne s'est fermée", async () => ended !== null);
+  await start();
+  await page.waitForSelector("text=6 albums", { timeout: 20000 });
+  await until("la bibliothèque est intacte", async () => {
+    const now = await core("library");
+    const same = (l) => JSON.stringify([l.tracks.map((t) => [t.id, t.title, t.added, t.favorite, t.picture]), l.playlists, l.folders]);
+    return (same(now) === same(old) && now.tracks[1].favorite > 0) || same(now).slice(0, 300);
+  });
+  await page.click('nav >> role=button[name="Réglages"]');
+  await page.waitForSelector('role=button[name="Afficher le QR code"]');
+  const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+  if (before !== "0.1.0" || entry() !== version) throw new Error(`${before} puis ${entry()}, au lieu de ${version}`);
+  photo("miseajour");
+  return `${before} puis ${entry()}, ${old.tracks.length} titres, favori et playlist gardés`;
 });
 child.kill();
 console.log(failed ? `\n${failed} essai(s) en échec` : "\nTout est bon.");
