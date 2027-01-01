@@ -1,6 +1,7 @@
 //! Un faux Backblaze, pour les essais : les mêmes demandes, les mêmes réponses, les mêmes refus. Il refait chaque signature de son côté.
 //! Il ne fait pas partie de l'application.
 //! Usage : hebergeur <port>. La clé à donner à Platine est « 0035a1b2c3d4e5f0000000001 », avec le secret « K003essaiEssaiEssaiEssaiEssaiEs ».
+//! Avec FICHIERS=<adresse>,<clé>,<secret>, un vrai serveur « S3 » range les fichiers à sa place (MinIO, par exemple) : un juge de plus.
 //! Pendant qu'il tourne : POST /essai/panne, /plein, /lent/<millisecondes>, /oublie (les clés créées par Platine), /normal, ou /etat.
 #![allow(dead_code)]
 use hmac::{Hmac, Mac};
@@ -43,6 +44,8 @@ pub struct Bucket {
 #[derive(Default)]
 pub struct State {
     pub url: String,
+    /// Le vrai serveur qui range les fichiers, s'il y en a un : adresse, clé, secret.
+    pub elsewhere: Option<[String; 3]>,
     pub keys: HashMap<String, Access>,
     pub buckets: HashMap<String, Bucket>,
     pub down: bool,
@@ -84,7 +87,8 @@ impl Host {
         let server = Arc::new(Server::http(("127.0.0.1", port)).unwrap());
         let url = format!("http://127.0.0.1:{}", server.server_addr().to_ip().unwrap().port());
         let owner = Access { secret: SECRET.into(), name: "essai".into(), bucket: None, can: ALL.map(String::from).to_vec() };
-        let state = Arc::new(Mutex::new(State { url: url.clone(), keys: HashMap::from([(ID.into(), owner)]), ..Default::default() }));
+        let elsewhere = std::env::var("FICHIERS").ok().and_then(|f| f.split(',').map(String::from).collect::<Vec<_>>().try_into().ok());
+        let state = Arc::new(Mutex::new(State { url: url.clone(), elsewhere, keys: HashMap::from([(ID.into(), owner)]), ..Default::default() }));
         for _ in 0..8 {
             let (server, state) = (server.clone(), state.clone());
             std::thread::spawn(move || {
@@ -172,7 +176,7 @@ fn native(s: &mut State, name: &str, who: String, body: &[u8]) -> Reply {
         let Some(k) = s.keys.get(id).filter(|k| k.secret == secret) else { return no(401, "unauthorized") };
         let files = json!({
             "absoluteMinimumPartSize": 5_000_000, "apiUrl": s.url, "bucketId": k.bucket, "bucketName": null, "capabilities": k.can, "downloadUrl": s.url,
-            "infoType": "storageApi", "namePrefix": null, "recommendedPartSize": 100_000_000, "s3ApiUrl": s.url,
+            "infoType": "storageApi", "namePrefix": null, "recommendedPartSize": 100_000_000, "s3ApiUrl": s.elsewhere.as_ref().map_or(&s.url, |e| &e[0]),
         });
         return say(200, json!({ "accountId": "5a1b2c3d4e5f", "apiInfo": { "storageApi": files }, "applicationKeyExpirationTimestamp": null, "authorizationToken": format!("jeton-{id}") }));
     }
@@ -226,6 +230,7 @@ fn native(s: &mut State, name: &str, who: String, body: &[u8]) -> Reply {
             }
             let n = s.next();
             let (id, secret) = (format!("0035a1b2c3d4e5f{:010}", n + 1), format!("K003{:0>27}", hex(&Sha256::digest(n.to_le_bytes())[..13])));
+            let (id, secret) = s.elsewhere.clone().map_or((id, secret), |[_, k, s]| (k, s));
             let shown = json!({ "accountId": "5a1b2c3d4e5f", "applicationKeyId": id, "applicationKey": secret, "bucketId": bucket, "capabilities": can, "keyName": name });
             s.keys.insert(id, Access { secret, name, bucket, can });
             say(200, shown)

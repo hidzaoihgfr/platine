@@ -25,7 +25,8 @@ jobs:
   iphone:
     if: ${{ !inputs.passage }}
     runs-on: ${{ inputs.mac || 'macos-26-intel' }}
-    timeout-minutes: 40
+    # Ces Mac sont lents quand il faut tout recompiler.
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
       # Toutes les fautes d'un coup, en moins d'une minute, avant la vraie compilation.

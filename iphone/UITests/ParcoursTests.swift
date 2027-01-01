@@ -36,7 +36,8 @@ final class ParcoursTests: XCTestCase {
         guard let dir = ProcessInfo.processInfo.environment["PHOTOS"] else { return }
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
     }
-    private func until(_ what: String, _ seconds: TimeInterval = 15, _ test: () -> Bool) {
+    /// Patient : ces Mac débordés mettent parfois vingt secondes à ouvrir un clavier. Un essai qui réussit n'attend pas pour autant.
+    private func until(_ what: String, _ seconds: TimeInterval = 45, _ test: () -> Bool) {
         let end = Date().addingTimeInterval(seconds)
         while !test() {
             if Date() > end {
@@ -47,7 +48,7 @@ final class ParcoursTests: XCTestCase {
             usleep(80_000)
         }
     }
-    private func see(_ e: XCUIElement, _ seconds: TimeInterval = 15) { until("absent : \(e)", seconds) { e.exists } }
+    private func see(_ e: XCUIElement, _ seconds: TimeInterval = 45) { until("absent : \(e)", seconds) { e.exists } }
     private func button(_ label: String) -> XCUIElement { app.buttons[label].firstMatch }
     /// iOS range parfois un même élément sous un autre type : seul son nom compte.
     private func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
@@ -86,7 +87,7 @@ final class ParcoursTests: XCTestCase {
         app.launch()
         see(app.staticTexts["Retrouve la musique de ton PC"])
         XCUIDevice.shared.system.open(URL(string: try XCTUnwrap(try invitation()["link"] as? String))!)
-        see(button("Album Marée haute, Nora Velin"), 30)
+        see(button("Album Marée haute, Nora Velin"))
         let albums = [("Marée haute, Nora Velin", ["Premier rivage", "Sel et lumière", "Les bouées"]), ("Porte du sud, Les Arcades", ["Midi aux arcades", "Ocre", "La place vide", "Brique après brique"]), ("Deux lunes, Milo Sand", ["Éclipse", "Orbite basse", "Apogée"]), ("Jardin d'hiver, Ana Corail", ["Serre chaude", "Bouture", "Lierre", "Rosée"]), ("Été double, Solane", ["Mars en été", "Juillet encore", "Piscine vide", "Septembre non"])]
         for (album, titles) in albums {
             // Ces Mac sont débordés : seul un retard qui se répète, les morceaux repris du PC, vient de l'appli.
@@ -128,7 +129,7 @@ final class ParcoursTests: XCTestCase {
         photo("2-code")
         tap("Se relier")
         let album = button("Album Marée haute, Nora Velin")
-        see(album, 30)
+        see(album)
         until("les pochettes") { usleep(700_000); return true }
         photo("3-musique")
         let devices = (try pc("phone") as? [String: Any])?["devices"] as? [[String: Any]]
@@ -179,7 +180,7 @@ final class ParcoursTests: XCTestCase {
         until("l'album") { if album.exists && album.isHittable { return true }; self.app.swipeDown(); return false }
         album.tap()
         tap("Télécharger")
-        see(button("Téléchargé"), 30)
+        see(button("Téléchargé"))
         tap("Téléchargés")
         see(app.staticTexts["Espace utilisé"])
         usleep(500_000)
@@ -187,12 +188,12 @@ final class ParcoursTests: XCTestCase {
         try pc("phone_close")
         tap("Connexion")
         tap("Actualiser ma musique")
-        until("le PC est parti", 30) { self.any("état").label.contains("répond pas") }
+        until("le PC est parti") { self.any("état").label.contains("répond pas") }
         photo("8-connexion")
         tap("Musique")
         tap("Tout lire")
         until("la lecture sans le PC") { self.playing == "Premier rivage" && self.isPlaying }
-        until("le Vorbis aussi, sans le PC", 20) { self.playing == "Les bouées" && self.isPlaying }
+        until("le Vorbis aussi, sans le PC") { self.playing == "Les bouées" && self.isPlaying }
         photo("9-hors-ligne")
 
         // Le PC revient : l'iPhone le retrouve seul.
@@ -201,14 +202,14 @@ final class ParcoursTests: XCTestCase {
         try pc("phone_open")
         print("MESURE|le PC rouvre : \(((try? pc("phone")) as? [String: Any])?["port"] ?? "?")")
         let back = Date()
-        see(button("Actualiser ma musique"), 30)
+        see(button("Actualiser ma musique"))
         print("MESURE|PC retrouvé en \(String(format: "%.1f", Date().timeIntervalSince(back))) s, sans rien toucher")
 
         // Fermée puis rouverte, l'appli se retrouve comme on l'a laissée.
         app.terminate()
         app.launchArguments = []
         app.launch()
-        see(album, 30)
+        see(album)
         XCTAssertTrue(any("petit lecteur").waitForExistence(timeout: 10))
         XCTAssertFalse(isPlaying, "la musique ne démarre pas toute seule")
     }
@@ -235,7 +236,7 @@ final class ParcoursTests: XCTestCase {
         app.launch()
         see(app.staticTexts["Retrouve la musique de ton PC"])
         XCUIDevice.shared.system.open(URL(string: try XCTUnwrap(try invitation()["link"] as? String))!)
-        see(button("Album Marée haute, Nora Velin"), 30)
+        see(button("Album Marée haute, Nora Velin"))
 
         // Le PC met tout en ligne, et l'iPhone reçoit sa clé.
         try pc("web_link", ["id": "0035a1b2c3d4e5f0000000001", "secret": "K003essaiEssaiEssaiEssaiEssaiEs"])
@@ -243,7 +244,7 @@ final class ParcoursTests: XCTestCase {
         tap("Connexion")
         tap("Actualiser ma musique")
         let online = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '21 titres en ligne'")).firstMatch
-        until("l'iPhone sait que tout est en ligne", 40) {
+        until("l'iPhone sait que tout est en ligne", 60) {
             if online.exists { return true }
             let again = self.button("Actualiser ma musique")
             if again.exists && again.isHittable { again.tap() }
@@ -262,7 +263,7 @@ final class ParcoursTests: XCTestCase {
         listen(to: ["Éclipse", "Orbite basse", "Apogée"])
         print("MESURE|PC éteint : l'album entier est venu du web en \(String(format: "%.1f", Date().timeIntervalSince(asked0))) s")
         tap("Connexion")
-        until("l'iPhone dit d'où vient la musique", 40) { self.any("état").label.contains("Depuis le web") }
+        until("l'iPhone dit d'où vient la musique") { self.any("état").label.contains("Depuis le web") }
         photo("14-hors-de-chez-soi")
         tap("Musique")
         let asked = Set((try host()["log"] as? [String] ?? []).dropFirst(before).filter { $0.hasPrefix("GET morceaux/") })
@@ -278,7 +279,7 @@ final class ParcoursTests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         button("Album Jardin d'hiver, Ana Corail").tap()
         tap("Télécharger")
-        see(button("Téléchargé"), 40)
+        see(button("Téléchargé"))
         tap("Téléchargés")
         see(app.staticTexts["Espace utilisé"])
         see(app.switches.firstMatch)
@@ -294,8 +295,8 @@ final class ParcoursTests: XCTestCase {
         // Le PC revient : l'iPhone le préfère, et lui dit ce qui a changé.
         try pc("phone_open")
         tap("Connexion")
-        see(button("Actualiser ma musique"), 40)
-        until("le favori arrive sur le PC", 30) { ((try? self.tracks()) ?? []).contains { $0["title"] as? String == "Éclipse" && $0["favorite"] is Int } }
+        see(button("Actualiser ma musique"))
+        until("le favori arrive sur le PC") { ((try? self.tracks()) ?? []).contains { $0["title"] as? String == "Éclipse" && $0["favorite"] is Int } }
     }
 
     /// Le QR code lu par l'appareil photo de l'iPhone ouvre l'appli, qui se relie toute seule.
@@ -308,7 +309,7 @@ final class ParcoursTests: XCTestCase {
         XCUIDevice.shared.system.open(URL(string: link)!)
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
         if allow.waitForExistence(timeout: 3) { allow.tap() }
-        see(button("Album Marée haute, Nora Velin"), 30)
+        see(button("Album Marée haute, Nora Velin"))
 
         usleep(900_000)
         photo("11-ancien-verre")

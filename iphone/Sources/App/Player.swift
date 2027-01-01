@@ -137,7 +137,11 @@ final class Player: NSObject, ObservableObject {
     private func begin(_ t: Track, at: Double = 0) {
         current = t
         #if DEBUG
-        history += "\(t.title)|\(Date().timeIntervalSince1970);"
+        // Un morceau relancé n'est pas un morceau de plus.
+        if noted != queue.now?.key {
+            noted = queue.now?.key
+            history += "\(t.title)|\(Date().timeIntervalSince1970);"
+        }
         #endif
         heard = 0
         last = at
@@ -158,6 +162,7 @@ final class Player: NSObject, ObservableObject {
     #if DEBUG
     /// Ce qui a joué depuis le dernier choix, et quand : sur un Mac débordé, le robot des essais ne verrait pas tout passer.
     @Published private(set) var history = ""
+    private var noted: Int?
     #endif
 
     /// Joue le morceau en cours de la file.
@@ -468,6 +473,7 @@ final class Player: NSObject, ObservableObject {
         failures = 0
         #if DEBUG
         history = ""
+        noted = nil
         #endif
         queue.fill(ids, start: at, source: source, shuffle: shuffle ?? (queue.order != nil))
         start()
