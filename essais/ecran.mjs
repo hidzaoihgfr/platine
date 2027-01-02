@@ -536,7 +536,8 @@ await test("un lien YouTube devient un morceau", async () => {
   await field.fill("https://youtu.be/lent0000001?si=x");
   await page.click('[role=dialog] >> role=button[name="Ajouter"]');
   const bar = page.locator('[aria-label="Sons ajoutés"]');
-  await bar.locator("text=/téléchargement [1-9]/").waitFor();
+  // Windows examine longtemps un programme qu'il n'a jamais vu.
+  await bar.locator("text=/téléchargement [1-9]/").waitFor({ timeout: 40000 });
   await bar.locator("text=Neige d'avril: la suite?").waitFor();
   // Collé n'importe où, un lien demande tout de suite à être ajouté.
   const paste = async (url) => {
@@ -561,7 +562,8 @@ await test("un lien YouTube devient un morceau", async () => {
   await page.keyboard.type("youtu.be/liste000002");
   await page.click('.page >> role=button[name="Ajouter"]');
   await toast("« Piscine vide » est déjà dans ta bibliothèque");
-  await page.click('.toast >> role=button[name="Écouter"]');
+  // Le message de la liste est parfois encore là, avec le même bouton.
+  await page.locator(".toast", { hasText: "déjà" }).getByRole("button", { name: "Écouter" }).click();
   await until("il se joue", async () => (await title()) === "Piscine vide" && (await playing()));
   await page.keyboard.press("Escape");
   await page.click('.buttons >> role=button[name="Pause"]');

@@ -468,13 +468,34 @@ if (setup) {
   delete process.env.PLATINE_VERSIONS;
   github.close();
 
+  /** Un lien copié ailleurs, puis collé dans la fenêtre, comme le ferait quelqu'un. Rend son numéro. */
+  const paste = async (url) => {
+    await page.waitForSelector(".page h1");
+    ps(`Set-Clipboard '${url}'`);
+    await page.keyboard.press("Control+v");
+    const field = page.getByRole("textbox", { name: "Lien" });
+    await field.waitFor();
+    if ((await field.inputValue()) !== url) throw new Error("collé : " + (await field.inputValue()));
+    await page.click('[role=dialog] >> role=button[name="Ajouter"]');
+    let job;
+    await until("le lien est pris", async () => ((job = (await core("links")).jobs.at(-1)), job !== undefined));
+    return job.id;
+  };
+  /** Ferme Platine pour de bon, même après un échec : l'essai suivant en ouvre un autre. */
+  const close = async () => {
+    child.kill();
+    await until("fermé", async () => ended !== null);
+    await wait(1500);
+    ended = null;
+  };
+
   await test("un lien, avec les vrais outils, mais un site qui n'est pas YouTube", async () => {
     const sound = readFileSync(join("coeur", "tests", "liens", "fragments.m4a"));
     const site = createServer((r, a) => (a.writeHead(200, { "Content-Type": "audio/mp4", "Content-Length": sound.length }), a.end(r.method === "HEAD" ? undefined : sound)));
     await new Promise((r) => site.listen(0, "127.0.0.1", r));
     process.env.PLATINE_LIENS = `http://127.0.0.1:${site.address().port}/watch?v=`;
     await start();
-    const id = await core("link_add", { url: "https://youtu.be/essai_essai" });
+    const id = await paste("https://youtu.be/essai_essai");
     let job;
     await until("la fin", async () => {
       job = (await core("links")).jobs.find((j) => j.id === id);
@@ -486,18 +507,15 @@ if (setup) {
     // Il se joue, comme les autres.
     await page.click('.toast >> role=button[name="Écouter"]');
     await until("la lecture", playing);
-    delete process.env.PLATINE_LIENS;
-    child.kill();
-    await until("fermé", async () => ended !== null);
-    await wait(1500);
     site.close();
-    ended = null;
-    return `${t.title}, ${t.duration.toFixed(1)} s, ${Math.round(t.size / 1000)} Ko`;
+    return `collé au clavier, ${t.title}, ${t.duration.toFixed(1)} s, ${Math.round(t.size / 1000)} Ko`;
   });
+  delete process.env.PLATINE_LIENS;
+  await close();
   await test("un vrai lien YouTube", async () => {
     await start();
     // « Big Buck Bunny », un film libre de la fondation Blender (licence CC BY).
-    const id = await core("link_add", { url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ" });
+    const id = await paste("https://www.youtube.com/watch?v=aqz-KE-bpKQ");
     await page.click('nav >> role=button[name="Bibliothèque"]');
     const seen = new Set();
     let job, shown = false;
@@ -520,9 +538,7 @@ if (setup) {
     photo("lien-fini");
     return `${t.title} | ${t.artist} | ${Math.round(t.duration)} s | ${Math.round(t.size / 1e6)} Mo | pochette ${!!t.picture} (${[...seen].join(", ")})`;
   });
-  child.kill();
-  await wait(1500);
-  ended = null;
+  await close();
 }
 
 if (setup) await test("la mise à jour depuis la toute première version", async () => {
