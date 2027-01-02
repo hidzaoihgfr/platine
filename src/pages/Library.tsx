@@ -53,8 +53,8 @@ export function LibraryPage() {
       <div className="inner">
         <header className="page-head">
           <h1>Bibliothèque</h1>
-          <Button icon={Link2} className="add" onClick={() => void askLink()}>
-            Ajouter un lien
+          <Button icon={Link2} className="add" aria-label="Ajouter un lien" onClick={() => void askLink()}>
+            <span>Ajouter un lien</span>
           </Button>
           <label className="glass search">
             <Search size={18} aria-hidden />

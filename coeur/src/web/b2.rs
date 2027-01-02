@@ -74,6 +74,14 @@ impl Session {
         b["bucketId"].as_str().map(String::from).ok_or_else(|| Trouble::Other("espace sans numéro".into()))
     }
 
+    /// Les espaces d'un autre Platine sur ce compte : un ancien PC, ou un Windows réinstallé. Le nôtre n'y est pas, ni ce qui n'est pas à Platine.
+    pub fn others(&self, ours: &str) -> Result<Vec<(String, String)>, Trouble> {
+        let all = self.ask("b2_list_buckets", json!({}))?;
+        let text = |b: &Value, k: &str| b[k].as_str().unwrap_or_default().to_string();
+        let is_platine = |n: &str| n.strip_prefix("platine-").is_some_and(|id| id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()));
+        Ok(all["buckets"].as_array().into_iter().flatten().map(|b| (text(b, "bucketId"), text(b, "bucketName"))).filter(|(_, n)| n != ours && is_platine(n)).collect())
+    }
+
     /// Demande à Backblaze d'effacer lui-même ces fichiers-là, dans les deux jours : ce PC peut s'éteindre.
     pub fn empty(&self, bucket: &str, starts: &[&str]) -> Result<(), Trouble> {
         let rules: Vec<Value> = starts.iter().map(|s| json!({ "daysFromHidingToDeleting": 1, "daysFromUploadingToHiding": 1, "fileNamePrefix": s })).collect();

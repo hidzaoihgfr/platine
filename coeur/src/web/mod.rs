@@ -19,7 +19,7 @@ use std::{
     io::{self, Read, Write},
     path::PathBuf,
     sync::{
-        atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed},
         Arc, OnceLock,
     },
     time::{Duration, Instant},
@@ -59,6 +59,16 @@ struct Account {
     /// Les clés d'iPhone retirés, que Backblaze n'a pas encore supprimées.
     #[serde(default)]
     revoked: Vec<String>,
+    /// Ce qu'un autre Platine garde sur le même compte : autant de place en moins.
+    #[serde(default)]
+    others: Vec<Other>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+struct Other {
+    id: String,
+    name: String,
+    bytes: u64,
 }
 
 #[derive(Default)]
@@ -92,6 +102,8 @@ pub struct Web {
     /// Pour les essais : un autre hébergeur, et la place qu'il offre.
     host: OnceLock<(String, u64)>,
     brake: OnceLock<Brake>,
+    /// Vrai pendant que la copie d'un ancien PC s'efface.
+    cleaning: AtomicBool,
 }
 
 impl Web {
@@ -142,10 +154,16 @@ fn save(core: &Core, a: Option<Account>) -> Res<()> {
 pub fn status(core: &Core) -> Res<Value> {
     let bytes: i64 = core.db.lock().query_row("SELECT coalesce(sum(size), 0) FROM web", [], |r| r.get(0))?;
     let (on, paused) = core.web.account.lock().as_ref().map_or((false, false), |a| (true, a.paused));
+    let (others, cleaning) = (others(core), core.web.cleaning.load(Relaxed));
     let p = core.web.progress.lock();
     // Le temps restant n'a de sens qu'après quelques secondes d'envoi.
     let seconds = p.since.filter(|t| p.sending && p.sent > 0 && t.elapsed() > Duration::from_secs(4)).map(|t| (p.ahead as f64 * t.elapsed().as_secs_f64() / p.sent as f64) as u64);
-    Ok(json!({ "on": on, "paused": paused, "sending": p.sending, "done": p.done, "total": p.total, "left": p.left, "bytes": bytes, "limit": OFFERED, "seconds": seconds, "error": p.error.as_ref().map(Trouble::phrase), "refused": p.error == Some(Trouble::Refused), "wait": p.wait }))
+    Ok(json!({ "on": on, "paused": paused, "sending": p.sending, "done": p.done, "total": p.total, "left": p.left, "bytes": bytes, "limit": OFFERED, "seconds": seconds, "error": p.error.as_ref().map(Trouble::phrase), "refused": p.error == Some(Trouble::Refused), "wait": p.wait, "others": others, "cleaning": cleaning }))
+}
+
+/// La place prise sur ce compte par un autre Platine, en octets.
+fn others(core: &Core) -> u64 {
+    core.web.account.lock().as_ref().map_or(0, |a| a.others.iter().map(|o| o.bytes).sum())
 }
 
 /// Vrai tant qu'il y a une copie à tenir à jour : Platine reste alors là, même sans fenêtre.
@@ -191,6 +209,13 @@ pub fn link(core: &Arc<Core>, id: &str, secret: &str) -> Res<()> {
     // Le même nom à chaque fois : se relier retrouve ce qui est déjà en ligne.
     let name = format!("platine-{}", phone::identity(core)?);
     let bucket = s.bucket(&name)?;
+    let mut others = vec![];
+    for (id, name) in s.others(&name)? {
+        let bytes = elsewhere(&s.files, &owner, &name).list()?.iter().filter(|f| is_ours(&f.name)).map(|f| f.size).sum();
+        if bytes > 0 {
+            others.push(Other { id, name, bytes });
+        }
+    }
     for k in s.our_keys(&bucket)?.iter().filter(|k| **k != owner.id) {
         s.delete_key(k)?;
     }
@@ -204,14 +229,51 @@ pub fn link(core: &Arc<Core>, id: &str, secret: &str) -> Res<()> {
         let tx = db.transaction()?;
         tx.execute("DELETE FROM web", [])?;
         tx.execute("UPDATE devices SET web = NULL", [])?;
-        for f in stored.iter().filter(|f| f.latest && OURS.iter().any(|o| f.name.starts_with(o))) {
+        for f in stored.iter().filter(|f| f.latest && is_ours(&f.name)) {
             let track: Option<i64> = f.name.strip_prefix("morceaux/").and_then(|n| n.split('-').next()).and_then(|n| n.parse().ok());
             tx.execute("INSERT OR REPLACE INTO web (name, version, size, track) VALUES (?1, ?2, ?3, (SELECT id FROM tracks WHERE id = ?4))", params![f.name, f.version, f.size as i64, track])?;
         }
         tx.commit()?;
     }
-    save(core, Some(Account { tag: proof::hex(&proof::random::<6>()), owner, place, bucket, key, shared, paused: false, revoked: vec![] }))?;
+    save(core, Some(Account { tag: proof::hex(&proof::random::<6>()), owner, place, bucket, key, shared, paused: false, revoked: vec![], others }))?;
     start(core);
+    Ok(())
+}
+
+fn is_ours(name: &str) -> bool {
+    OURS.iter().any(|o| name.starts_with(o))
+}
+
+/// Un autre espace du même compte, ouvert avec la clé de la personne.
+fn elsewhere(files: &str, owner: &Key, bucket: &str) -> Space {
+    Space { agent: s3::agent(files), place: Place { region: b2::region(files), url: files.into(), bucket: bucket.into() }, key: owner.clone() }
+}
+
+/// Efface ce qu'un ancien Platine avait mis sur ce compte, fichier par fichier : la place est rendue tout de suite. La copie de ce PC n'est pas touchée.
+pub fn clean(core: &Arc<Core>) -> Res<()> {
+    let a = core.web.account.lock().clone();
+    let Some(a) = a.filter(|a| !a.others.is_empty()) else { return Ok(()) };
+    if core.web.cleaning.swap(true, Relaxed) {
+        return Ok(());
+    }
+    let shared = core.clone();
+    let started = std::thread::Builder::new().name("ménage".into()).spawn(move || {
+        for o in &a.others {
+            let space = elsewhere(&a.place.url, &a.owner, &o.name);
+            let gone = space.list().and_then(|all| all.iter().filter(|f| is_ours(&f.name)).try_for_each(|f| space.delete(&f.name, &f.version)));
+            let b = shared.web.account.lock().clone();
+            if let (Ok(()), Some(mut b)) = (gone, b) {
+                b.others.retain(|x| x.id != o.id);
+                let _ = save(&shared, Some(b));
+                // La place rendue sert aussitôt.
+                shared.web.touch();
+            }
+        }
+        shared.web.cleaning.store(false, Relaxed);
+    });
+    if started.is_err() {
+        core.web.cleaning.store(false, Relaxed);
+    }
     Ok(())
 }
 
@@ -397,7 +459,7 @@ fn plan(core: &Core) -> Res<Plan> {
 
     let mut wanted: HashSet<String> = HashSet::from([LIBRARY.into()]);
     let mut send = vec![];
-    let room = core.web.room();
+    let room = core.web.room().saturating_sub(others(core));
     let (mut used, mut done, mut total, mut left) = (there.get(LIBRARY).map_or(0, |f| f.size), 0, 0, 0);
     for r in rows {
         let kind = tags::extension(&r.path);

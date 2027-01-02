@@ -71,6 +71,31 @@ export function WebBox({ web, look }: { web: Web; look: () => Promise<void> }) {
   );
 }
 
+/** La copie d'un ancien PC prend la place de celle-ci : la personne seule sait si elle sert encore. */
+function Others({ web, look }: { web: Web; look: () => Promise<void> }) {
+  const clean = () =>
+    useApp.setState({
+      ask: {
+        kind: "sure",
+        title: "Effacer la copie de l’ancien PC ?",
+        text: "Si un autre PC se sert encore de ce compte, son iPhone n’aura plus sa musique hors de chez lui. La copie de ce PC-ci ne bouge pas.",
+        confirm: "Effacer",
+        done: async () => {
+          await call("web_clean");
+          await look();
+        },
+      },
+    });
+  return (
+    <div className="warn-box">
+      <p>Un autre Platine garde {weight(web.others)} sur ce compte. Si c’est un ancien PC, efface sa copie : celle-ci aura toute la place.</p>
+      <Button disabled={web.cleaning} onClick={clean}>
+        {web.cleaning ? "Elle s’efface…" : "Effacer l’ancienne copie"}
+      </Button>
+    </div>
+  );
+}
+
 function Online({ web, look, stop, again }: { web: Web; look: () => Promise<void>; stop: () => void; again: () => void }) {
   const whole = web.done === web.total;
   const where = `${count(web.done, "titre")} sur ${web.total.toLocaleString("fr-FR")}`;
@@ -104,6 +129,7 @@ function Online({ web, look, stop, again }: { web: Web; look: () => Promise<void
         {weight(web.bytes)} sur les {weight(web.limit)} gratuits.
         {web.left > 0 && ` La place est pleine : ${count(web.left, "titre reste", "titres restent")} seulement sur ce PC. Tes favoris et tes playlists passent d’abord.`}
       </p>
+      {web.others > 0 && <Others web={web} look={look} />}
       <div className="row">
         <Button icon={web.paused ? Play : Pause} onClick={pause}>
           {web.paused ? "Reprendre" : "Mettre en pause"}

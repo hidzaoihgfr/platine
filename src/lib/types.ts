@@ -82,6 +82,9 @@ export interface Web {
   refused: boolean;
   /** Pourquoi l'envoi patiente : un jeu, une connexion limitée. */
   wait: string | null;
+  /** Ce qu'un autre Platine garde sur le même compte : un ancien PC, le plus souvent. */
+  others: number;
+  cleaning: boolean;
 }
 
 /** Un son qui arrive d'un lien. */

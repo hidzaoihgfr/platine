@@ -1019,6 +1019,11 @@ button:disabled {
   background: rgba(44, 46, 52, 0.96);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2) inset, 0 16px 34px -10px #000;
 }
+@container page (max-width: 820px) {
+  .page-head .add span {
+    display: none;
+  }
+}
 @container page (max-width: 620px) {
   .track .album {
     display: none;

@@ -18,6 +18,9 @@
 - Changer ce qui est lu dans les fichiers : augmenter `READER` dans `coeur/src/scan.rs`, pour que tout soit relu.
 - Changer la base : ajouter une étape à `STEPS` dans `coeur/src/db.rs`, sans toucher aux précédentes.
 - La musique arrive à l'écran par l'adresse `musique:`, par bouts d'un méga-octet (`coeur/src/media.rs`). Dans les essais, le même code répond sous `/musique`.
+- Dans une longue liste, seules les lignes visibles existent (`TrackList.tsx`). Un essai avec 150 morceaux y veille : vingt ne montrent rien.
+- `essais/ecran.mjs` tourne en trois parties, ensemble. Une seule : `node essais/ecran.mjs @lecture`. Un seul essai : un mot de son nom.
+- Une copie de la bibliothèque se refait chaque jour (`db::keep_copy`) et prend la place de l'autre si elle est abîmée.
 - Deux lecteurs se relaient dans `src/lib/player.ts` : le suivant se prépare vingt secondes avant la fin.
 - `.glass` sans flou pour ce qui ne bouge pas ; le vrai flou est réservé à ce qui passe devant autre chose.
 - Publier : un envoi sur `main` dont le message commence par « Publier », avec le numéro changé dans `package.json` et `NOUVEAUTES.md`. Seulement quand on le demande.
@@ -34,6 +37,18 @@
 - Le fichier d'un passage déjà réussi se met en ligne sans rien refaire : `gh workflow run iphone.yml -f passage=<numéro>`. Là aussi, seulement quand on le demande.
 - D'où vient un morceau : `Link.source` (le PC s'il est là, sa copie en ligne sinon). Ne jamais faire attendre le PC à quelqu'un qui est loin de chez lui.
 - L'appli n'est pas signée : la personne la signe avec son identifiant Apple gratuit, valable sept jours et renouvelé par l'outil du PC. L'identifiant `app.musique.iphone` ne change pas non plus.
+
+## Les nouvelles versions
+- `coeur/src/news.rs` lit la dernière version publiée sur GitHub, télécharge l'installateur et vérifie son empreinte. `src-tauri/src/update.rs` l'installe : sur demande, fenêtre fermée depuis trois minutes si personne n'écoute, ou en quittant.
+- Les Platine déjà installés cherchent `Platine-setup.exe` et `Platine.ipa` sous ces noms, dans la dernière version : ne jamais les renommer. Une version se publie entière, avec les deux.
+- Les deux essais ratés d'une même version arrêtent les tentatives (note `update_tried`).
+- Le PC se met à jour tout seul, l'iPhone non : le PC doit toujours comprendre les applis iPhone d'avant.
+- Apple ne laisse pas une appli signée gratuitement se remplacer : l'iPhone dit sa version (en-tête `Platine`), le PC prépare le fichier pour Sideloadly. L'appli prévient aussi deux jours avant la fin de sa signature (`Signature.swift`).
+
+## Les liens YouTube
+- `coeur/src/link/` : `what.rs` (comprendre le lien et le titre), `tools.rs` (yt-dlp et Deno, pris sur leur page officielle, jamais dans Platine), `sound.rs` (AAC vers MP3), `mod.rs` (le reste).
+- De ce que la personne colle, seul le numéro de la vidéo est gardé. Un fichier déjà là n'est jamais remplacé.
+- Les essais ont un faux yt-dlp, `coeur/examples/faux_lecteur.rs`, et le vrai Windows essaie le vrai avec un film libre de droits. Aucune œuvre protégée dans les essais.
 
 ## La copie en ligne
 - `coeur/src/web/` : `mod.rs` (quoi envoyer, et dans quel ordre), `s3.rs` (ranger, effacer, signer), `b2.rs` (l'espace et les clés chez Backblaze). L'iPhone refait les signatures dans `iphone/Sources/Modele/Signed.swift` : mêmes exemples vérifiés des deux côtés.

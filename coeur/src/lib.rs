@@ -183,6 +183,7 @@ impl Core {
             "web_link" => done(web::link(self, &arg::<String>(args, "id")?, &arg::<String>(args, "secret")?)?),
             "web_pause" => done(web::pause(self, arg(args, "on")?)?),
             "web_forget" => json!(web::forget(self)?),
+            "web_clean" => done(web::clean(self)?),
             "links" => link::status(self)?,
             "link_add" => json!(link::add(self, &arg::<String>(args, "url")?)?),
             "link_stop" => done(link::stop(self, arg(args, "id")?)),

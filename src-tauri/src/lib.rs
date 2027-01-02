@@ -131,12 +131,12 @@ fn keep_errors(dir: &Path, version: String) {
 }
 
 /// Un iPhone qui écoute n'est pas « quelqu'un devant le PC » : sans cela, Windows s'endormirait au milieu d'un morceau.
-/// La musique qui part en ligne non plus.
+/// La musique qui part en ligne, ou qui arrive d'un lien, non plus.
 #[cfg(windows)]
 fn stay_awake(core: Arc<Core>) {
     use windows::Win32::System::Power::{SetThreadExecutionState, ES_SYSTEM_REQUIRED};
     std::thread::spawn(move || loop {
-        if core.plays_for_phones() || core.is_sending() {
+        if core.plays_for_phones() || core.is_sending() || core.is_adding() {
             unsafe { SetThreadExecutionState(ES_SYSTEM_REQUIRED) };
         }
         std::thread::sleep(std::time::Duration::from_secs(30));

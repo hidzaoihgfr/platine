@@ -447,3 +447,56 @@ fn stopping_erases_everything() {
     assert_eq!(pc.call("web_forget", json!({})), false);
     assert_eq!(pc.web()["on"], false);
 }
+
+/// Un nouveau PC, ou un Windows réinstallé, sur le même compte : l'ancienne copie prend la place, et personne ne le disait.
+#[test]
+fn an_old_computer_left_its_copy() {
+    let old = Pc::new(&["Ocre", "Lierre", "Marée"]);
+    old.link();
+    old.online(3);
+    let size = |name: &str| {
+        let s = old.host.state();
+        s.buckets[name].files.values().flatten().filter_map(|v| v.body.as_ref().map(Vec::len)).sum::<usize>() as u64
+    };
+    let before = old.host.state().buckets.keys().next().unwrap().clone();
+    // Deux espaces qui ne sont pas à Platine, malgré leur nom ou ce qu'ils contiennent.
+    for name in ["photos-de-vacances", "platine-mes-notes"] {
+        let file = hebergeur::Version { id: "v1".into(), body: Some(b"rien a voir".to_vec()), kind: "text/plain".into() };
+        old.host.state().buckets.insert(name.into(), hebergeur::Bucket { id: name.into(), files: [("morceaux/plage.jpg".to_string(), vec![file])].into(), ..Default::default() });
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let music = tmp.path().join("Musique");
+    fs::create_dir(&music).unwrap();
+    for (i, t) in ["Rosée", "Bouture", "Serre chaude"].iter().enumerate() {
+        put(&music, t, 100 + i as u8 * 20);
+    }
+    let core = Core::open(&tmp.path().join("données")).unwrap();
+    let call = |name: &str, args: Value| core.call(name, &args).unwrap();
+    let until = |what: &str, f: &dyn Fn(&Value) -> bool| {
+        let start = Instant::now();
+        loop {
+            let w = call("web", json!({}));
+            if f(&w) {
+                return;
+            }
+            assert!(start.elapsed() < Duration::from_secs(20), "{what} : {w}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let taken = size(&before);
+    core.use_host(&old.host.url, taken * 3 / 2);
+    call("add_folder", json!({ "path": music }));
+    while call("scan_status", json!({}))["running"] == true {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    call("web_link", json!({ "id": ID, "secret": SECRET }));
+    until("il s'arrête avant la limite, et dit pourquoi", &|w| w["sending"] == false && w["others"] == taken && w["left"].as_u64() > Some(0) && w["done"] == w["total"]);
+    call("web_clean", json!({}));
+    until("l'ancienne copie est partie", &|w| w["others"] == 0 && w["cleaning"] == false);
+    assert_eq!((size(&before), size("photos-de-vacances"), size("platine-mes-notes")), (0, 11, 11));
+    // La place rendue sert : au prochain tour, tout est en ligne.
+    call("web_pause", json!({ "on": true }));
+    call("web_pause", json!({ "on": false }));
+    until("toute la musique y est", &|w| w["done"] == 3 && w["left"] == 0);
+}

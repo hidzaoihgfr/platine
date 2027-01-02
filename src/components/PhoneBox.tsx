@@ -131,10 +131,7 @@ export function DevicesBox({ phones, act }: { phones: Phones; act: Act }) {
             </span>
             <span className="names">
               <span className="title">{d.name}</span>
-              <span className="by">
-                {phones.now - d.seen < 90_000 ? "Connecté maintenant" : `Vu ${ago(d.seen, phones.now)}`}
-                {d.old ? `, Platine ${phones.app} l’attend` : d.app ? `, Platine ${d.app}` : ""}
-              </span>
+              <span className="by">{d.old ? `Platine ${phones.app} l’attend` : phones.now - d.seen < 90_000 ? "Connecté maintenant" : `Vu ${ago(d.seen, phones.now)}`}</span>
             </span>
             {d.old && (
               <button type="button" className="link strong" aria-label={`Mettre à jour ${d.name}`} disabled={busy} onClick={() => void fetchApp()}>
@@ -151,13 +148,13 @@ export function DevicesBox({ phones, act }: { phones: Phones; act: Act }) {
         <div className="steps" role="status">
           <ol>
             <li>
-              « {file.split(/[\\/]/).pop()} » est dans tes téléchargements.{" "}
+              «{"\u00a0"}{file.split(/[\\/]/).pop()}{"\u00a0"}» est dans tes téléchargements.{" "}
               <button type="button" className="link" onClick={() => void fetchApp()}>
                 Le montrer
               </button>
             </li>
             <li>Ouvre Sideloadly et branche l’iPhone, comme la première fois. Glisse ce fichier dans sa fenêtre.</li>
-            <li>Garde le même identifiant Apple, puis clique sur « Start ». N’efface pas l’appli : ta musique téléchargée reste.</li>
+            <li>Garde le même identifiant Apple, puis clique sur «&nbsp;Start&nbsp;». N’efface pas l’appli : ta musique téléchargée reste.</li>
           </ol>
         </div>
       )}
