@@ -138,19 +138,25 @@ pub fn add_folder(core: &Arc<Core>, path: &str) -> Res<()> {
         return Err("Ce dossier est introuvable.".into());
     }
     let text = dir.to_str().ok_or("Le nom de ce dossier contient des caractères que Platine ne sait pas lire.")?;
+    let known: Vec<String> = core.db.lock().prepare("SELECT path FROM folders")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    // Sans tenir la base : un disque réseau endormi met parfois longtemps à répondre.
+    let new = place(&dir);
+    let mut inside = vec![];
+    for k in known {
+        let old = place(Path::new(&k));
+        if new.starts_with(&old) {
+            return Err(if new == old { "Ce dossier est déjà dans ta bibliothèque.".into() } else { Error(format!("Ce dossier est déjà compris dans « {k} ».")) });
+        }
+        if old.starts_with(&new) {
+            inside.push(k);
+        }
+    }
     {
         let mut db = core.db.lock();
         let tx = db.transaction()?;
-        let known: Vec<String> = tx.prepare("SELECT path FROM folders")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
-        for k in &known {
-            let (new, old) = (place(&dir), place(Path::new(k)));
-            if new.starts_with(&old) {
-                return Err(if new == old { "Ce dossier est déjà dans ta bibliothèque.".into() } else { Error(format!("Ce dossier est déjà compris dans « {k} ».")) });
-            }
-            // Le nouveau dossier contient l'ancien : il le remplace, ses morceaux restent.
-            if old.starts_with(&new) {
-                tx.execute("DELETE FROM folders WHERE path = ?", [k])?;
-            }
+        // Le nouveau dossier contient ceux-là : il les remplace, leurs morceaux restent.
+        for k in &inside {
+            tx.execute("DELETE FROM folders WHERE path = ?", [k])?;
         }
         tx.execute("INSERT INTO folders (path, added) VALUES (?, ?)", params![text, now()])?;
         tx.commit()?;
@@ -166,6 +172,7 @@ pub fn remove_folder(core: &Core, path: &str) -> Res<()> {
     let tx = db.transaction()?;
     tx.execute("DELETE FROM folders WHERE path = ?", [path])?;
     tx.execute("UPDATE tracks SET absent = 1 WHERE folder = ?", [path])?;
+    scan::inherit(&tx)?;
     tx.commit()?;
     drop(db);
     core.scan.missing.lock().remove(path);
@@ -217,32 +224,32 @@ pub fn delete_playlist(core: &Core, id: i64) -> Res<()> {
     Ok(())
 }
 
-/// Remplace le contenu d'une playlist. Ses morceaux absents du moment (disque débranché) restent, à la fin :
-/// l'écran ne les voit pas, il ne peut donc pas avoir voulu les retirer.
+/// Remplace le contenu d'une playlist.
 pub fn set_playlist(core: &Core, id: i64, tracks: &[i64]) -> Res<()> {
+    change(core, id, |_| tracks.to_vec())
+}
+
+/// Ajoute à la fin, sans que l'écran ait besoin de connaître le reste.
+pub fn add_to_playlist(core: &Core, id: i64, tracks: &[i64]) -> Res<()> {
+    change(core, id, |now| [&now, tracks].concat())
+}
+
+/// `new` : ce qu'une playlist devient, d'après ce que l'écran en voit. Ses morceaux absents du moment (disque débranché)
+/// restent, à la fin : l'écran ne les voit pas, il ne peut donc pas avoir voulu les retirer.
+fn change(core: &Core, id: i64, new: impl FnOnce(Vec<i64>) -> Vec<i64>) -> Res<()> {
     let mut db = core.db.lock();
     let tx = db.transaction()?;
     if tx.query_row("SELECT 1 FROM playlists WHERE id = ?", [id], |_| Ok(())).optional()?.is_none() {
         return Err("Cette playlist n'existe plus.".into());
     }
-    let hidden: Vec<i64> = tx
-        .prepare(&format!("SELECT p.track FROM playlist_tracks p JOIN tracks t ON t.id = p.track WHERE playlist = ? AND NOT ({SEEN}) ORDER BY position"))?
-        .query_map([id], |r| r.get(0))?
+    let all: Vec<(i64, bool)> = tx
+        .prepare(&format!("SELECT p.track, {SEEN} FROM playlist_tracks p JOIN tracks t ON t.id = p.track WHERE playlist = ? ORDER BY position"))?
+        .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
+    let those = |seen: bool| all.iter().filter(|(_, s)| *s == seen).map(|(t, _)| *t).collect::<Vec<_>>();
     tx.execute("DELETE FROM playlist_tracks WHERE playlist = ?", [id])?;
-    fill(&tx, id, &[tracks, &hidden].concat())?;
+    fill(&tx, id, &[new(those(true)), those(false)].concat())?;
     Ok(tx.commit()?)
-}
-
-/// Ajoute à la fin, sans que l'écran ait besoin de connaître le reste.
-pub fn add_to_playlist(core: &Core, id: i64, tracks: &[i64]) -> Res<()> {
-    let now: Vec<i64> = {
-        let db = core.db.lock();
-        let mut q = db.prepare(&format!("SELECT p.track FROM playlist_tracks p JOIN tracks t ON t.id = p.track WHERE playlist = ? AND {SEEN} ORDER BY position"))?;
-        let all = q.query_map([id], |r| r.get(0))?.collect::<Result<_, _>>()?;
-        all
-    };
-    set_playlist(core, id, &[&now, tracks].concat())
 }
 
 fn fill(tx: &rusqlite::Transaction, id: i64, tracks: &[i64]) -> Res<()> {

@@ -51,14 +51,19 @@ async function open() {
   }
 }
 
+/** Ce que le moteur d'affichage ferait de lui-même : recharger la page couperait la musique, et personne ne veut l'imprimer. */
+const BROWSER = ["F3", "F5", "F7"];
+const BROWSER_CTRL = ["g", "j", "p", "r", "s", "u"];
+
 const typing = (e: Event) => (e.target as HTMLElement).closest?.("input, textarea, [contenteditable]");
 
 function useKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const { ask, menu } = useApp.getState();
-      if (e.defaultPrevented || ask || menu) return;
       const ctrl = e.ctrlKey || e.metaKey;
+      if (BROWSER.includes(e.key) || (ctrl && !e.altKey && BROWSER_CTRL.includes(e.key.toLowerCase()))) return e.preventDefault();
+      if (e.defaultPrevented || ask || menu) return;
       const does = (f: () => void) => (e.preventDefault(), f());
       if (ctrl && !e.altKey && e.key.toLowerCase() === "f")
         return does(() => {
@@ -76,15 +81,18 @@ function useKeys() {
       if (e.shiftKey && e.key === "ArrowLeft") return does(() => seek(position() - 10));
       if (ctrl && e.key === "ArrowUp") return does(() => setVolume(usePlayer.getState().volume + 0.05));
       if (ctrl && e.key === "ArrowDown") return does(() => setVolume(usePlayer.getState().volume - 0.05));
-      // Recharger la page couperait la musique.
-      if (e.key === "F5" || (ctrl && e.key.toLowerCase() === "r")) e.preventDefault();
     };
     const noSpaceClick = (e: KeyboardEvent) => {
       const { ask, menu } = useApp.getState();
       if (e.code === "Space" && !typing(e) && !ask && !menu) e.preventDefault();
     };
     // Le bouton « précédent » de la souris.
-    const onMouse = (e: MouseEvent) => e.button === 3 && (e.preventDefault(), back());
+    const onMouse = (e: MouseEvent) => {
+      if (e.button !== 3) return;
+      e.preventDefault();
+      const { ask, menu } = useApp.getState();
+      if (!ask && !menu) back();
+    };
     addEventListener("keydown", onKey);
     addEventListener("keyup", noSpaceClick, true);
     addEventListener("mouseup", onMouse);

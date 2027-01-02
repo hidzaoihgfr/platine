@@ -604,3 +604,21 @@ fn start(core: &Arc<Core>) {
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Écouter de la musique note sa place toutes les cinq secondes : la copie en ligne n'a pas à tout revérifier pour cela.
+    #[test]
+    fn only_what_counts_wakes_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = Core::open(tmp.path()).unwrap();
+        let before = seen(&core);
+        core.call("set_note", &json!({ "key": "place", "value": { "at": 12 } })).unwrap();
+        core.call("library", &json!({})).unwrap();
+        assert_eq!(seen(&core), before);
+        core.call("create_playlist", &json!({ "name": "Route", "tracks": [] })).unwrap();
+        assert_ne!(seen(&core), before);
+    }
+}

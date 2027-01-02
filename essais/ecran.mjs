@@ -1,5 +1,6 @@
 // Pilote l'écran comme quelqu'un devant son PC, avec le vrai cœur et de vrais morceaux.
-// Usage : node essais/ecran.mjs [mot pour ne garder que certains essais]
+// Usage : node essais/ecran.mjs [mot pour ne garder que certains essais, ou « @lecture » pour une partie]
+// Sans rien, les parties tournent ensemble, chacune avec sa bibliothèque et son navigateur.
 // Il faut avant : npm run build, et cargo build -p coeur --examples
 import { spawn, spawnSync } from "node:child_process";
 import { createDecipheriv, createHash, createHmac } from "node:crypto";
@@ -18,11 +19,29 @@ const { chromium } = (() => {
   }
 })();
 
+const PARTS = ["lecture", "rangement", "iPhone et web"];
 const only = process.argv[2];
+if (!only) {
+  const door = 4600 + Math.floor(Math.random() * 90);
+  const codes = await Promise.all(
+    PARTS.map(
+      (p, i) =>
+        new Promise((done) => {
+          const c = spawn(process.execPath, [process.argv[1], "@" + p], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, PORTE: String(door + i * 100) } });
+          let said = "";
+          c.stdout.on("data", (d) => (said += d));
+          c.on("exit", (code) => (console.log(`--- ${p}\n${said.trim()}\n`), done(code ?? 1)));
+        }),
+    ),
+  );
+  process.exit(Math.max(...codes));
+}
+/** La partie en cours. Le premier lancement les précède toutes. */
+let part = null;
 const exe = (n) => join("target", "debug", "examples", process.platform === "win32" ? n + ".exe" : n);
 const home = mkdtempSync(join(tmpdir(), "platine-"));
 const music = join(home, "Musique");
-const PORT = 4600 + Math.floor(Math.random() * 300);
+const PORT = Number(process.env.PORTE) || 4600 + Math.floor(Math.random() * 300);
 const results = join("essais", "resultats");
 mkdirSync(results, { recursive: true });
 if (spawnSync(exe("musique"), [music], { stdio: "inherit" }).status) process.exit(2);
@@ -94,7 +113,8 @@ async function drag(from, to, where) {
 
 let failed = 0;
 async function test(name, job) {
-  if (only && !name.includes(only) && name !== "premier lancement") return;
+  const wanted = only.startsWith("@") ? part === only.slice(1) : name.includes(only);
+  if (part && !wanted) return;
   const t = Date.now();
   noise.length = 0;
   try {
@@ -119,6 +139,8 @@ await test("premier lancement", async () => {
   await page.waitForSelector("text=6 albums");
   await page.waitForSelector("text=Dernier album ajouté");
 });
+
+part = "lecture";
 
 await test("un album s'enchaîne tout seul, puis s'arrête au début", async () => {
   await page.locator(".card", { hasText: "Marée haute" }).hover();
@@ -240,6 +262,85 @@ await test("mélanger et répéter", async () => {
   await page.click('.player >> role=button[name="Pause"]');
 });
 
+await test("fenêtre étroite", async () => {
+  const width = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  await page.setViewportSize({ width: 900, height: 600 });
+  await nav("Bibliothèque");
+  await until("la file se cache, rien ne dépasse", async () => (await page.locator("aside.queue").count()) + (await width()) === 0);
+  await page.click('role=button[name="Montrer la file d’attente"]');
+  same(await page.locator("aside.queue").count(), 1);
+  await page.keyboard.press("Escape");
+  same(await page.locator("aside.queue").count(), 0, "Échap la referme :");
+  const cut = await page.evaluate(() => { const c = document.querySelector(".now .cover").getBoundingClientRect(), t = document.querySelector(".now .title").getBoundingClientRect(); return t.left >= c.right; });
+  same(cut, true, "le titre ne passe pas sous la pochette :");
+  await page.setViewportSize({ width: 1360, height: 880 });
+  await until("elle revient dans une grande fenêtre", async () => (await page.locator("aside.queue").count()) === 1);
+});
+
+await test("les touches du navigateur ne coupent pas la musique", async () => {
+  await nav("Bibliothèque");
+  await page.evaluate(() => (window.sameScreen = true));
+  const field = page.locator("input[type=search]");
+  for (const key of ["F5", "Control+r", "F3", "F7", "Control+p"]) {
+    await field.press(key);
+    await page.keyboard.press(key);
+  }
+  await wait(300);
+  same(await page.evaluate(() => window.sameScreen), true, "la page s'est rechargée :");
+  // Une flèche relâchée ailleurs ne laisse pas le curseur bloqué.
+  await open("Marée haute");
+  await page.click('role=button[name="Tout lire"]');
+  await until("la lecture", playing);
+  await page.locator(".progress .sl").focus();
+  await page.keyboard.down("Home");
+  await page.locator(".buttons .playbtn").focus();
+  await page.keyboard.up("Home");
+  const shown = () => page.locator(".progress .sl").evaluate((s) => Number(s.style.getPropertyValue("--p")));
+  await until("le curseur suit la musique", async () => (await shown()) > 0.1 || (await shown()));
+  await page.click('.buttons >> role=button[name="Pause"]');
+});
+
+await test("ce que Windows affiche", async () => {
+  await open("Marée haute");
+  await row("Sel").locator(".hit").click();
+  await until("le titre et la pochette", () => page.evaluate(() => {
+    const m = navigator.mediaSession.metadata;
+    return (m?.title === "Sel et lumière" && m.artist === "Nora Velin" && m.album === "Marée haute" && m.artwork[0]?.src.startsWith("blob:") && navigator.mediaSession.playbackState === "playing") || JSON.stringify([m?.title, m?.artwork[0]?.src]);
+  }));
+  same(await page.title(), "Sel et lumière · Nora Velin");
+  await page.keyboard.press("Space");
+  await until("le nom de l'appli en pause", async () => (await page.title()) === "Platine");
+});
+
+await test("un fichier disparu se saute", async () => {
+  const file = join(music, "Les Arcades", "Porte du sud", "02 Ocre.ogg");
+  renameSync(file, file + ".parti");
+  await open("Porte du sud");
+  await row("Ocre").locator(".hit").click();
+  await toast("introuvable");
+  await until("le suivant", async () => (await title()) === "La place vide" && (await playing()));
+  renameSync(file + ".parti", file);
+  noise.length = 0; // la page signale, à raison, le fichier manquant
+  await page.keyboard.press("Space");
+});
+
+await test("un disque débranché arrête la musique au bout de trois", async () => {
+  renameSync(music, music + "-parti");
+  await open("Jardin d'hiver");
+  await page.click('role=button[name="Tout lire"]');
+  await toast("Trois morceaux de suite ne se lisent pas");
+  same([await playing(), await page.locator(".toast.bad").count()], [false, 1], "arrêté, avec un seul message :");
+  await nav("Réglages");
+  await page.click("text=Actualiser");
+  await page.waitForSelector("text=Introuvable : le disque est-il branché ?");
+  renameSync(music + "-parti", music);
+  await page.click("text=Actualiser");
+  await until("retrouvé", async () => (await page.locator(".folders .warn").count()) === 0);
+  noise.length = 0;
+});
+
+part = "rangement";
+
 await test("favoris", async () => {
   await open("Jardin d'hiver");
   for (const t of ["Bouture", "Rosée"]) {
@@ -347,6 +448,66 @@ await test("artistes et invités", async () => {
   await page.waitForSelector('h1 >> text="Milo Sand"');
   await page.click('.back >> text="Bibliothèque"');
 });
+
+await test("retirer un dossier, puis le remettre", async () => {
+  await nav("Réglages");
+  await page.getByRole("button", { name: "Retirer " + music }).click();
+  await page.keyboard.press("Escape");
+  same(await page.locator(".folders li").count(), 1, "Échap annule :");
+  await page.getByRole("button", { name: "Retirer " + music }).click();
+  await page.click('[role=dialog] >> role=button[name="Retirer"]');
+  await until("plus de dossier", async () => (await page.locator(".folders li").count()) === 0);
+  await nav("Bibliothèque");
+  await page.click("text=Utiliser mon dossier Musique");
+  await page.click('role=tab[name="Albums"]');
+  await page.waitForSelector("text=6 albums");
+  await nav("Favoris");
+  same(await listed(), ["Bouture"], "le favori est revenu :");
+});
+
+await test("une longue liste reste entière quand on y revient", async () => {
+  // Assez de morceaux pour que tous ne soient pas à l'écran : seules les lignes visibles existent.
+  const many = join(home, "Beaucoup");
+  mkdirSync(many);
+  for (let i = 1; i <= 150; i++) copyFileSync(join("coeur", "tests", "sons", "nu.opus"), join(many, `Zoé - Longue liste ${String(i).padStart(3, "0")}.opus`));
+  const call = async (name, args = {}) => (await (await fetch(`http://127.0.0.1:${PORT}/commande/${name}`, { method: "POST", body: JSON.stringify(args) })).json()).ok;
+  await call("add_folder", { path: many });
+  await until("la lecture du dossier", async () => !(await call("scan_status")).running, 20000);
+  const ids = (await call("library")).tracks.filter((t) => t.artist === "Zoé").sort((a, b) => a.title.localeCompare(b.title)).map((t) => t.id);
+  same(ids.length, 150, "morceaux trouvés :");
+  await call("create_playlist", { name: "Interminable", tracks: ids });
+  await page.reload();
+  await page.waitForSelector("nav");
+  /** Descend tout en bas, et dit ce qui se voit vraiment à l'écran. */
+  const bottom = async () => {
+    await page.waitForSelector(".page .tracks");
+    await page.evaluate(() => { const s = document.querySelector(".page"); s.scrollTop = s.scrollHeight; });
+    await wait(200);
+    return page.evaluate(() => {
+      const b = document.querySelector(".page").getBoundingClientRect();
+      return [...document.querySelectorAll(".page .track .title")].filter((t) => { const r = t.getBoundingClientRect(); return r.bottom > b.top && r.top < b.bottom; }).map((t) => t.textContent);
+    });
+  };
+  await nav("Bibliothèque");
+  await page.click('role=tab[name="Titres"]');
+  const first = await bottom();
+  if (first.length < 5) throw new Error("dès la première fois : " + first);
+  await nav("Réglages");
+  await nav("Bibliothèque");
+  same(await bottom(), first, "en revenant :");
+  await nav("Playlists");
+  await page.click('[aria-label="Playlist Interminable"]');
+  const list = await bottom();
+  same(list.at(-1), "Longue liste 150", "au bout de la playlist :");
+  await row("Longue liste 149").locator(".hit").click();
+  await until("le morceau du bas se joue", async () => (await title()) === "Longue liste 149" && (await playing()));
+  await nav("Bibliothèque");
+  await page.click('role=tab[name="Artistes"]');
+  await page.click('[aria-label^="Artiste Zoé"]');
+  same((await bottom()).length >= 5, true, "la page de l'artiste :");
+});
+
+part = "iPhone et web";
 
 /** Un iPhone imité : il ne sait que ce que le QR code lui a dit. */
 const phone = { id: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE", name: "iPhone de Nora" };
@@ -499,117 +660,6 @@ await test("un iPhone relié le reste, jusqu'à ce qu'on le retire", async () =>
   await page.click('[role=dialog] >> role=button[name="Retirer"]');
   await until("il n'est plus dans la liste", async () => (await page.locator("text=iPhone de Nora").count()) === 0);
   same(await ask("GET", "/bibliotheque"), { status: 401, body: { error: "inconnu", time: (await ask("GET", "/bibliotheque")).body.time } });
-});
-
-await test("fenêtre étroite", async () => {
-  const width = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  await page.setViewportSize({ width: 900, height: 600 });
-  await nav("Bibliothèque");
-  await until("la file se cache, rien ne dépasse", async () => (await page.locator("aside.queue").count()) + (await width()) === 0);
-  await page.click('role=button[name="Montrer la file d’attente"]');
-  same(await page.locator("aside.queue").count(), 1);
-  await page.keyboard.press("Escape");
-  same(await page.locator("aside.queue").count(), 0, "Échap la referme :");
-  const cut = await page.evaluate(() => { const c = document.querySelector(".now .cover").getBoundingClientRect(), t = document.querySelector(".now .title").getBoundingClientRect(); return t.left >= c.right; });
-  same(cut, true, "le titre ne passe pas sous la pochette :");
-  await page.setViewportSize({ width: 1360, height: 880 });
-  await until("elle revient dans une grande fenêtre", async () => (await page.locator("aside.queue").count()) === 1);
-});
-
-await test("ce que Windows affiche", async () => {
-  await open("Marée haute");
-  await row("Sel").locator(".hit").click();
-  await until("le titre et la pochette", () => page.evaluate(() => {
-    const m = navigator.mediaSession.metadata;
-    return (m?.title === "Sel et lumière" && m.artist === "Nora Velin" && m.album === "Marée haute" && m.artwork[0]?.src.startsWith("blob:") && navigator.mediaSession.playbackState === "playing") || JSON.stringify([m?.title, m?.artwork[0]?.src]);
-  }));
-  same(await page.title(), "Sel et lumière · Nora Velin");
-  await page.keyboard.press("Space");
-  await until("le nom de l'appli en pause", async () => (await page.title()) === "Platine");
-});
-
-await test("un fichier disparu se saute", async () => {
-  const file = join(music, "Les Arcades", "Porte du sud", "02 Ocre.ogg");
-  renameSync(file, file + ".parti");
-  await open("Porte du sud");
-  await row("Ocre").locator(".hit").click();
-  await toast("introuvable");
-  await until("le suivant", async () => (await title()) === "La place vide" && (await playing()));
-  renameSync(file + ".parti", file);
-  noise.length = 0; // la page signale, à raison, le fichier manquant
-  await page.keyboard.press("Space");
-});
-
-await test("un disque débranché arrête la musique au bout de trois", async () => {
-  renameSync(music, music + "-parti");
-  await open("Jardin d'hiver");
-  await page.click('role=button[name="Tout lire"]');
-  await toast("Trois morceaux de suite ne se lisent pas");
-  same([await playing(), await page.locator(".toast.bad").count()], [false, 1], "arrêté, avec un seul message :");
-  await nav("Réglages");
-  await page.click("text=Actualiser");
-  await page.waitForSelector("text=Introuvable : le disque est-il branché ?");
-  renameSync(music + "-parti", music);
-  await page.click("text=Actualiser");
-  await until("retrouvé", async () => (await page.locator(".folders .warn").count()) === 0);
-  noise.length = 0;
-});
-
-await test("retirer un dossier, puis le remettre", async () => {
-  await nav("Réglages");
-  await page.getByRole("button", { name: "Retirer " + music }).click();
-  await page.keyboard.press("Escape");
-  same(await page.locator(".folders li").count(), 1, "Échap annule :");
-  await page.getByRole("button", { name: "Retirer " + music }).click();
-  await page.click('[role=dialog] >> role=button[name="Retirer"]');
-  await until("plus de dossier", async () => (await page.locator(".folders li").count()) === 0);
-  await nav("Bibliothèque");
-  await page.click("text=Utiliser mon dossier Musique");
-  await page.waitForSelector("text=6 albums");
-  await nav("Favoris");
-  same(await listed(), ["Bouture"], "le favori est revenu :");
-});
-
-await test("une longue liste reste entière quand on y revient", async () => {
-  // Assez de morceaux pour que tous ne soient pas à l'écran : seules les lignes visibles existent.
-  const many = join(home, "Beaucoup");
-  mkdirSync(many);
-  for (let i = 1; i <= 150; i++) copyFileSync(join("coeur", "tests", "sons", "nu.opus"), join(many, `Zoé - Longue liste ${String(i).padStart(3, "0")}.opus`));
-  const call = async (name, args = {}) => (await (await fetch(`http://127.0.0.1:${PORT}/commande/${name}`, { method: "POST", body: JSON.stringify(args) })).json()).ok;
-  await call("add_folder", { path: many });
-  await until("la lecture du dossier", async () => !(await call("scan_status")).running, 20000);
-  const ids = (await call("library")).tracks.filter((t) => t.artist === "Zoé").sort((a, b) => a.title.localeCompare(b.title)).map((t) => t.id);
-  same(ids.length, 150, "morceaux trouvés :");
-  await call("create_playlist", { name: "Interminable", tracks: ids });
-  await page.reload();
-  await page.waitForSelector("nav");
-  /** Descend tout en bas, et dit ce qui se voit vraiment à l'écran. */
-  const bottom = async () => {
-    await page.waitForSelector(".page .tracks");
-    await page.evaluate(() => { const s = document.querySelector(".page"); s.scrollTop = s.scrollHeight; });
-    await wait(200);
-    return page.evaluate(() => {
-      const b = document.querySelector(".page").getBoundingClientRect();
-      return [...document.querySelectorAll(".page .track .title")].filter((t) => { const r = t.getBoundingClientRect(); return r.bottom > b.top && r.top < b.bottom; }).map((t) => t.textContent);
-    });
-  };
-  await nav("Bibliothèque");
-  await page.click('role=tab[name="Titres"]');
-  const first = await bottom();
-  if (first.length < 5) throw new Error("dès la première fois : " + first);
-  await nav("Réglages");
-  await nav("Bibliothèque");
-  same(await bottom(), first, "en revenant :");
-  await nav("Playlists");
-  await page.click('[aria-label="Playlist Interminable"]');
-  const list = await bottom();
-  same(list.at(-1), "Longue liste 150", "au bout de la playlist :");
-  await row("Longue liste 149").locator(".hit").click();
-  await until("le morceau du bas se joue", async () => (await title()) === "Longue liste 149" && (await playing()));
-  await nav("Bibliothèque");
-  await page.click('role=tab[name="Artistes"]');
-  await page.click('[aria-label^="Artiste Zoé"]');
-  same((await bottom()).length >= 5, true, "la page de l'artiste :");
 });
 
 await browser.close();

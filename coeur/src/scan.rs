@@ -131,7 +131,7 @@ struct Known {
     reader: i64,
     refused: bool,
     absent: bool,
-    picture: bool,
+    picture: Option<String>,
     title: String,
     artist: String,
     duration: f64,
@@ -170,25 +170,29 @@ fn run(core: &Core) -> Res<()> {
     let here: HashSet<&str> = found.files.iter().map(|f| f.text.as_str()).collect();
     let gone = |path: &str, k: &Known| !k.absent && folders.contains(&k.folder) && !missing.contains(&k.folder) && !here.contains(path) && !found.broken.iter().any(|b| Path::new(path).starts_with(b));
 
-    // Un fichier déplacé ou renommé garde ses favoris et ses playlists : on le reconnaît parmi les disparus.
+    // Un fichier déplacé ou renommé garde ses favoris et ses playlists : on le reconnaît parmi les disparus,
+    // ou parmi ceux d'un dossier introuvable. Un disque change de lettre, un dossier change de nom : c'est souvent le nouveau qu'on ajoute d'abord.
     let mut lost: Lost = HashMap::new();
+    let pictures = core.pictures.names();
     let (mut leaving, mut back, mut bare, mut to_read, mut cloud) = (vec![], vec![], vec![], vec![], 0);
     for (path, k) in &known {
         let leaves = gone(path, k);
         if leaves {
             leaving.push(k.id);
         }
-        if (leaves || (k.absent && !here.contains(path.as_str()))) && !k.refused {
+        if (leaves || ((k.absent || missing.contains(&k.folder)) && !here.contains(path.as_str()))) && !k.refused {
             lost.entry(k.size).or_default().push(k);
         }
     }
     for f in &found.files {
+        // Une pochette effacée par un nettoyage du disque : relire le morceau la refait.
+        let whole = |k: &Known| k.picture.as_ref().is_none_or(|p| pictures.contains(p));
         match known.get(&f.text) {
-            Some(k) if k.size == f.size && k.modified == f.modified && (k.reader == READER || f.cloud) => {
+            Some(k) if k.size == f.size && k.modified == f.modified && ((k.reader == READER && whole(k)) || f.cloud) => {
                 if k.absent || k.folder != f.folder {
                     back.push((k.id, &f.folder));
                 }
-                if !k.picture && !k.refused && f.path.parent().is_some_and(|d| found.images.contains_key(d)) {
+                if k.picture.is_none() && !k.refused && f.path.parent().is_some_and(|d| found.images.contains_key(d)) {
                     bare.push((k.id, f));
                 }
             }
@@ -215,6 +219,7 @@ fn run(core: &Core) -> Res<()> {
         for (id, picture) in &pictures {
             tx.execute("UPDATE tracks SET picture = ?2 WHERE id = ?1", params![id, picture])?;
         }
+        inherit(&tx)?;
         tx.commit()?;
         scan.changed();
     }
@@ -236,6 +241,12 @@ fn run(core: &Core) -> Res<()> {
         save(core, &read, &known, &mut lost)?;
         scan.changed();
     }
+    if !to_read.is_empty() {
+        let mut db = core.db.lock();
+        let tx = db.transaction()?;
+        inherit(&tx)?;
+        tx.commit()?;
+    }
 
     let used: HashSet<String> = core.db.lock().prepare("SELECT DISTINCT picture FROM tracks WHERE picture IS NOT NULL")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
     core.pictures.sweep(&used);
@@ -244,7 +255,7 @@ fn run(core: &Core) -> Res<()> {
 
 fn known(core: &Core) -> Res<HashMap<String, Known>> {
     let db = core.db.lock();
-    let mut q = db.prepare("SELECT path, id, folder, size, modified, reader, refused IS NOT NULL, absent, picture IS NOT NULL, title, artist, duration FROM tracks")?;
+    let mut q = db.prepare("SELECT path, id, folder, size, modified, reader, refused IS NOT NULL, absent, picture, title, artist, duration FROM tracks")?;
     let all = q.query_map([], |r| {
         Ok((
             r.get(0)?,
@@ -359,6 +370,30 @@ fn examine(core: &Core, f: &File, images: &Folders) -> Result<(Sound, Option<Str
     let picture = picture.or_else(|| core.pictures.keep(&sound.picture.take()?)).or_else(|| of_folder(core, f, images));
     sound.picture = None;
     Ok((sound, picture))
+}
+
+/// Un morceau caché dont le même fichier est visible ailleurs lui laisse ses favoris, ses playlists et ses écoutes :
+/// on recopie sa musique sur un nouveau disque, on ajoute le nouveau dossier, puis on retire l'ancien.
+pub fn inherit(tx: &rusqlite::Transaction) -> Res<()> {
+    let pairs: Vec<(i64, i64)> = tx
+        .prepare(
+            "SELECT o.id, min(n.id) FROM tracks o JOIN tracks n ON n.size = o.size AND n.title = o.title AND n.artist = o.artist AND abs(n.duration - o.duration) < 1 AND n.absent = 0 AND n.refused IS NULL
+             WHERE o.absent = 1 AND o.refused IS NULL AND (o.plays > 0 OR o.id IN (SELECT track FROM favorites) OR o.id IN (SELECT track FROM playlist_tracks)) GROUP BY o.id",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    for (old, new) in pairs {
+        tx.execute("INSERT INTO favorites (track, added) SELECT ?2, added FROM favorites WHERE track = ?1 ON CONFLICT DO NOTHING", [old, new])?;
+        tx.execute("DELETE FROM favorites WHERE track = ?", [old])?;
+        tx.execute("UPDATE playlist_tracks SET track = ?2 WHERE track = ?1", [old, new])?;
+        tx.execute(
+            "UPDATE tracks SET plays = tracks.plays + o.plays, played = max(coalesce(tracks.played, o.played), coalesce(o.played, tracks.played)), added = min(tracks.added, o.added)
+             FROM (SELECT plays, played, added FROM tracks WHERE id = ?1) o WHERE id = ?2",
+            [old, new],
+        )?;
+        tx.execute("UPDATE tracks SET plays = 0, played = NULL WHERE id = ?", [old])?;
+    }
+    Ok(())
 }
 
 type Read<'a> = (&'a File, Result<(Sound, Option<String>), Refused>);

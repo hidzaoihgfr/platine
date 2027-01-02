@@ -68,7 +68,9 @@ impl Core {
 
     pub fn open_with(dir: &Path, vault: Box<dyn Vault>) -> Res<Arc<Self>> {
         std::fs::create_dir_all(dir)?;
-        let db = db::open(&dir.join("bibliotheque.db"))?;
+        let file = dir.join("bibliotheque.db");
+        let db = db::open(&file)?;
+        std::thread::spawn(move || drop(db::keep_copy(&file)));
         let phones = phone::Phones::load(&db)?;
         let core = Arc::new(Self { db: Mutex::new(db), pictures: pictures::Pictures::new(dir.join("pochettes"))?, scan: Default::default(), phones, web: Default::default(), vault });
         web::load(&core)?;
@@ -125,8 +127,8 @@ impl Core {
     /// Tout ce que l'écran peut demander, par son nom.
     pub fn call(self: &Arc<Self>, name: &str, args: &Value) -> Res<Value> {
         let done = |()| Value::Null;
-        // Ce qui change se retrouvera en ligne.
-        if name.starts_with("set_") || name.ends_with("_playlist") || name == "count_play" {
+        // Ce qui change se retrouvera en ligne. Une note, elle, n'est que pour cet écran : pendant la lecture, il y en a une toutes les cinq secondes.
+        if (name.starts_with("set_") && name != "set_note") || name.ends_with("_playlist") || name == "count_play" {
             self.web.touch();
         }
         Ok(match name {

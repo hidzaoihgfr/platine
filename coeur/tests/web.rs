@@ -270,12 +270,17 @@ fn survives_what_goes_wrong() {
     pc.until("il reprend", || again.call("web", &json!({})).unwrap()["done"] == 6);
     std::thread::sleep(Duration::from_millis(300));
     assert!(pc.host.state().log.iter().all(|l| l.contains("bibliotheque")), "{:?}", pc.host.state().log);
-    // Une montre en avance de deux heures n'empêche rien.
+    // La montre de ce PC se met à avancer de deux heures : ce n'est pas la faute de la clé, et l'envoi se remet à l'heure tout seul.
     pc.host.state().late = -7200;
     put(&pc.music(), "Orbite basse", 252);
     pc.call("rescan", json!({}));
     pc.scanned();
-    pc.until("malgré l'heure", || pc.songs().len() == 7 || { pc.call("web_pause", json!({ "on": true })); pc.call("web_pause", json!({ "on": false })); std::thread::sleep(Duration::from_millis(700)); false });
+    pc.call("web_pause", json!({ "on": true }));
+    pc.call("web_pause", json!({ "on": false }));
+    pc.until("malgré l'heure", || {
+        assert_ne!(pc.web()["refused"], true);
+        pc.songs().len() == 7
+    });
 }
 
 #[test]

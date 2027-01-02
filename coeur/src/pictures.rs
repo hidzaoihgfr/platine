@@ -81,6 +81,15 @@ impl Pictures {
         (name.len() == 24 && name.bytes().all(|b| b.is_ascii_hexdigit())).then(|| self.file(name, big))
     }
 
+    /// Les images rangées là en ce moment, dans leurs deux tailles.
+    pub fn names(&self) -> HashSet<String> {
+        let all: HashSet<String> = fs::read_dir(&self.dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let whole: HashSet<String> = all.iter().filter_map(|f| f.strip_suffix("-p.jpg")).filter(|n| all.contains(&format!("{n}.jpg"))).map(Into::into).collect();
+        // Celle qui n'est plus là devra être refaite, même si on l'a déjà faite depuis le lancement.
+        self.seen.lock().retain(|n, _| whole.contains(n));
+        whole
+    }
+
     /// Oublie les images dont plus aucun morceau ne se sert.
     pub fn sweep(&self, used: &HashSet<String>) {
         for e in fs::read_dir(&self.dir).into_iter().flatten().flatten() {

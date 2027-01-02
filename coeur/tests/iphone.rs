@@ -240,6 +240,10 @@ fn changes_things() {
     assert_eq!(l["playlists"][0]["tracks"], json!([a, b]));
     assert!(l["tracks"].as_array().unwrap().iter().any(|t| t["id"] == a && t["favorite"].is_i64()));
     assert!(pc.call("scan_status", json!({}))["changes"].as_u64().unwrap() > before, "l'écran du PC doit se mettre à jour");
+    // Demander où en est la recherche ne change rien : l'écran du PC n'a pas à tout relire.
+    let now = pc.call("scan_status", json!({}))["changes"].clone();
+    assert_eq!(p.order("scan_status", json!({})).json()["ok"]["changes"], now);
+    assert_eq!(pc.call("scan_status", json!({}))["changes"], now);
     // Une erreur du cœur arrive avec sa phrase.
     let e = p.order("create_playlist", json!({ "name": " ", "tracks": [] }));
     assert!(e.status == 400 && e.json()["error"].as_str().unwrap().len() > 10);

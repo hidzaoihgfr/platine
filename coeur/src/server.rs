@@ -166,7 +166,9 @@ async fn command(State(core): App, Path(name): Path<String>, q: Proof, method: M
     let answer = aside(move || {
         let r = core.call(&name, &args);
         // L'écran du PC, s'il est ouvert, doit le montrer aussi.
-        core.scan.changed();
+        if !["rescan", "scan_status"].contains(&name.as_str()) {
+            core.scan.changed();
+        }
         r
     })
     .await??;

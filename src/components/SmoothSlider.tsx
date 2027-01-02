@@ -157,6 +157,8 @@ export function SmoothSlider({
         set(next);
       }}
       onKeyUp={() => release()}
+      // La touche se relâche parfois ailleurs : sans cela, le curseur resterait tenu, et ne suivrait plus la musique.
+      onBlur={() => release()}
     >
       <div className="sl-track">
         <div className="sl-fill" />

@@ -167,21 +167,27 @@ pub struct Space {
 }
 
 impl Space {
-    fn url(&self, method: &str, name: &str, query: &[(&str, &str)]) -> String {
-        let p = &self.place;
-        sign(method, &p.url, &format!("/{}{}{name}", p.bucket, if name.is_empty() { "" } else { "/" }), query, &p.region, &self.key, crate::now() / 1000 + LATE.load(Relaxed), 3600)
+    /// Une demande signée, à l'heure de l'hébergeur.
+    fn ask(&self, method: &str, name: &str, query: &[(&str, &str)], send: impl FnOnce(ureq::Request) -> Result<ureq::Response, ureq::Error>) -> Result<ureq::Response, Trouble> {
+        let (p, late) = (&self.place, LATE.load(Relaxed));
+        let url = sign(method, &p.url, &format!("/{}{}{name}", p.bucket, if name.is_empty() { "" } else { "/" }), query, &p.region, &self.key, crate::now() / 1000 + late, 3600);
+        match answer(send(self.agent.request(method, &url))) {
+            // La montre de ce PC était fausse, la signature aussi. La réponse a donné l'heure : la prochaine sera bonne.
+            Err(Trouble::Refused) if LATE.load(Relaxed).abs_diff(late) > 300 => Err(Trouble::Away),
+            r => r,
+        }
     }
 
     /// Range un fichier, et rend le numéro de sa version.
     pub fn put(&self, name: &str, kind: &str, size: u64, body: impl Read) -> Result<String, Trouble> {
-        let r = self.agent.put(&self.url("PUT", name, &[])).set("Content-Type", kind).set("Content-Length", &size.to_string()).send(body);
-        Ok(answer(r)?.header("x-amz-version-id").unwrap_or_default().to_string())
+        let r = self.ask("PUT", name, &[], |r| r.set("Content-Type", kind).set("Content-Length", &size.to_string()).send(body))?;
+        Ok(r.header("x-amz-version-id").unwrap_or_default().to_string())
     }
 
     /// Efface pour de bon, sans attendre le ménage de l'hébergeur : la place est rendue aussitôt.
     pub fn delete(&self, name: &str, version: &str) -> Result<(), Trouble> {
         let which: &[_] = if version.is_empty() { &[] } else { &[("versionId", version)] };
-        match answer(self.agent.delete(&self.url("DELETE", name, which)).call()) {
+        match self.ask("DELETE", name, which, ureq::Request::call) {
             Ok(_) | Err(Trouble::Gone) => Ok(()),
             Err(t) => Err(t),
         }
@@ -196,7 +202,7 @@ impl Space {
             if let Some((k, v)) = &after {
                 query.extend([("key-marker", k.as_str()), ("version-id-marker", v.as_str())]);
             }
-            let text = answer(self.agent.get(&self.url("GET", "", &query)).call())?.into_string().map_err(|_| Trouble::Away)?;
+            let text = self.ask("GET", "", &query, ureq::Request::call)?.into_string().map_err(|_| Trouble::Away)?;
             for part in text.split("<Version>").skip(1) {
                 let get = |n| tag(part, n).unwrap_or_default().to_string();
                 out.push(Stored { name: get("Key"), version: get("VersionId"), size: get("Size").parse().unwrap_or(0), latest: get("IsLatest") == "true" });

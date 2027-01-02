@@ -193,14 +193,16 @@ export async function removeFolder(path: string) {
 
 /* ---------- Favoris et playlists ---------- */
 
-/** Change l'écran tout de suite ; si le cœur refuse, l'écran revient à la vérité. */
-async function change(patch: Partial<App>, job: () => Promise<unknown>) {
+/** Change l'écran tout de suite ; si le cœur refuse, l'écran revient à la vérité, et cela rend faux. */
+async function change(patch: Partial<App>, job: () => Promise<unknown>): Promise<boolean> {
   set(patch);
   try {
     await job();
+    return true;
   } catch (e) {
     toast(message(e), { bad: true });
     await load();
+    return false;
   }
 }
 
@@ -230,8 +232,8 @@ export function setPlaylist(id: number, tracks: number[]) {
   return change({ playlists: get().playlists.map((p) => (p.id === id ? { ...p, tracks } : p)) }, () => edit("set_playlist", { id, tracks }));
 }
 export async function addToPlaylist(p: Playlist, tracks: number[]) {
-  await change({ playlists: get().playlists.map((x) => (x.id === p.id ? { ...x, tracks: [...x.tracks, ...tracks] } : x)) }, () => edit("add_to_playlist", { id: p.id, tracks }));
-  toast(`Ajouté à « ${p.name} »`);
+  const ok = await change({ playlists: get().playlists.map((x) => (x.id === p.id ? { ...x, tracks: [...x.tracks, ...tracks] } : x)) }, () => edit("add_to_playlist", { id: p.id, tracks }));
+  if (ok) toast(`Ajouté à « ${p.name} »`);
 }
 
 /* ---------- Les habitudes ---------- */

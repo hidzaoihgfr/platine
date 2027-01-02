@@ -271,6 +271,89 @@ fn folders_come_and_go() {
     assert!(find(&l, "A")["id"] == id && find(&l, "A")["favorite"].is_i64());
 }
 
+/// Un morceau aimé, rangé dans une playlist et écouté deux fois. Rend son numéro et celui de la playlist.
+fn cherish(h: &Home, title: &str) -> (Value, Value) {
+    let id = find(&h.library(), title)["id"].clone();
+    h.call("set_favorite", json!({ "id": id, "on": true }));
+    h.call("count_play", json!({ "id": id }));
+    h.call("count_play", json!({ "id": id }));
+    let list = h.call("create_playlist", json!({ "name": "Route", "tracks": [id] }));
+    (id, list)
+}
+
+/// Le dossier change de nom, ou le disque de lettre. On ajoute le nouveau sans penser à retirer l'ancien.
+#[test]
+fn a_moved_folder_keeps_everything() {
+    let h = Home::new();
+    for n in ["A", "B"] {
+        retag(&h.put("son.mp3", &format!("{n}.mp3")), |t| t.set_title(n.into()));
+    }
+    h.add(&h.music);
+    let (id, list) = cherish(&h, "A");
+    let moved = h.music.with_file_name("Ma musique d'avant");
+    fs::rename(&h.music, &moved).unwrap();
+    h.add(&moved);
+    let l = h.library();
+    assert_eq!(titles(&l), ["A", "B"], "rien en double");
+    let a = find(&l, "A");
+    assert!(a["id"] == id && a["favorite"].is_i64() && a["plays"] == 2, "{a}");
+    assert_eq!((&l["playlists"][0]["id"], &l["playlists"][0]["tracks"]), (&list, &json!([id])));
+    assert_eq!(h.call("is_there", json!({ "id": id })), true);
+    let f = l["folders"].as_array().unwrap();
+    assert_eq!((&f[0]["present"], &f[0]["tracks"], &f[1]["present"], &f[1]["tracks"]), (&json!(false), &json!(0), &json!(true), &json!(2)));
+}
+
+/// On recopie sa musique sur un autre disque, on ajoute le nouveau dossier, puis on se défait de l'ancien.
+#[test]
+fn a_copied_folder_inherits_everything() {
+    for forgets in [true, false] {
+        let h = Home::new();
+        for n in ["A", "B"] {
+            retag(&h.put("son.mp3", &format!("{n}.mp3")), |t| t.set_title(n.into()));
+        }
+        h.add(&h.music);
+        let (old, list) = cherish(&h, "A");
+        let copy = h.music.with_file_name("Nouveau disque");
+        fs::create_dir(&copy).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        for n in ["A.mp3", "B.mp3"] {
+            fs::write(copy.join(n), fs::read(h.music.join(n)).unwrap()).unwrap();
+        }
+        h.add(&copy);
+        assert_eq!(titles(&h.library()), ["A", "A", "B", "B"]);
+        if forgets {
+            h.call("remove_folder", json!({ "path": h.music }));
+        } else {
+            for n in ["A.mp3", "B.mp3"] {
+                fs::remove_file(h.music.join(n)).unwrap();
+            }
+            h.rescan();
+        }
+        let l = h.library();
+        assert_eq!(titles(&l), ["A", "B"]);
+        let a = find(&l, "A");
+        assert!(a["id"] != old && a["favorite"].is_i64() && a["plays"] == 2 && a["played"].is_i64(), "{a}");
+        assert_eq!((&l["playlists"][0]["id"], &l["playlists"][0]["tracks"]), (&list, &json!([a["id"]])));
+        assert!(find(&l, "B")["favorite"].is_null());
+    }
+}
+
+/// Un outil de nettoyage a vidé le dossier des pochettes : elles reviennent au parcours suivant.
+#[test]
+fn erased_pictures_come_back() {
+    let h = Home::new();
+    h.put("son.mp3", "a.mp3");
+    h.add(&h.music);
+    let p = find(&h.library(), "Sel et lumière")["picture"].as_str().unwrap().to_string();
+    for end in ["", "-p"] {
+        fs::remove_file(h.data.join(format!("pochettes/{p}{end}.jpg"))).unwrap();
+        assert_eq!(find(&h.rescan(), "Sel et lumière")["picture"], json!(p));
+        for end in ["", "-p"] {
+            assert_eq!(h.core.media(&format!("/pochette/{p}{end}"), None).status, 200);
+        }
+    }
+}
+
 /// Le même dossier, atteint par un autre chemin : il ne doit pas entrer deux fois.
 #[test]
 fn one_folder_two_paths() {

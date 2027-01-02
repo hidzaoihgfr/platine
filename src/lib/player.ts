@@ -75,7 +75,9 @@ function start(at = 0) {
   heard = 0;
   counted = false;
   resumeAt = 0;
-  set({ duration: t.duration });
+  // Préparé d'avance, il a déjà dit sa vraie durée, quand personne n'écoutait.
+  const real = deck().duration;
+  set({ duration: Number.isFinite(real) ? real : t.duration });
   if (at) deck().currentTime = at;
   play();
   tell();
