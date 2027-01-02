@@ -1,5 +1,5 @@
 //! Prendre un fichier sur la page d'un projet GitHub, et s'assurer que c'est bien celui qui y a été déposé.
-use crate::{proof, web};
+use crate::{error::is_full, proof, web};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -25,8 +25,15 @@ pub enum Missed {
     Spoiled,
     /// On s'est arrêté exprès.
     Stopped,
-    /// Le disque n'en veut pas.
+    /// Il n'y a plus de place.
     Disk,
+    /// Windows, ou un antivirus, n'en a pas voulu.
+    Barred,
+}
+impl From<io::Error> for Missed {
+    fn from(e: io::Error) -> Self {
+        if is_full(&e) { Missed::Disk } else { Missed::Barred }
+    }
 }
 
 /// Ce que dit la page de la dernière version d'un projet.
@@ -58,10 +65,10 @@ pub fn fetch(p: &Piece, to: &Path, step: &mut dyn FnMut(f32) -> bool) -> Result<
         return Ok(());
     }
     if let Some(dir) = to.parent() {
-        fs::create_dir_all(dir).map_err(|_| Missed::Disk)?;
+        fs::create_dir_all(dir)?;
     }
     let part = to.with_extension("part");
-    let r = take(p, &part, step).and_then(|()| if is_good(&part, p) { fs::rename(&part, to).map_err(|_| Missed::Disk) } else { Err(Missed::Spoiled) });
+    let r = take(p, &part, step).and_then(|()| if is_good(&part, p) { Ok(fs::rename(&part, to)?) } else { Err(Missed::Spoiled) });
     if r.is_err() {
         let _ = fs::remove_file(&part);
     }
@@ -70,14 +77,14 @@ pub fn fetch(p: &Piece, to: &Path, step: &mut dyn FnMut(f32) -> bool) -> Result<
 
 fn take(p: &Piece, to: &Path, step: &mut dyn FnMut(f32) -> bool) -> Result<(), Missed> {
     let mut body = web::agent(&p.url).get(&p.url).call().map_err(|_| Missed::Away)?.into_reader().take(p.size + 1);
-    let mut file = File::create(to).map_err(|_| Missed::Disk)?;
+    let mut file = File::create(to)?;
     let (mut buf, mut here) = (vec![0; 64 * 1024], 0);
     loop {
         let n = body.read(&mut buf).map_err(|_| Missed::Away)?;
         if n == 0 {
-            return file.sync_all().map_err(|_| Missed::Disk);
+            return Ok(file.sync_all()?);
         }
-        file.write_all(&buf[..n]).map_err(|_| Missed::Disk)?;
+        file.write_all(&buf[..n])?;
         here += n as u64;
         if !step(here as f32 / p.size.max(1) as f32) {
             return Err(Missed::Stopped);

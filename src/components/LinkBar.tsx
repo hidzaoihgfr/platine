@@ -1,7 +1,7 @@
 import { Link2, X } from "lucide-react";
 import { count } from "../lib/format";
 import { isActive, stopLink } from "../lib/links";
-import { useApp } from "../lib/store";
+import { openMenu, useApp } from "../lib/store";
 import type { Link } from "../lib/types";
 import { IconButton } from "./ui";
 
@@ -29,7 +29,19 @@ export function LinkBar() {
       <span className="track-line" aria-hidden>
         <i style={{ transform: `scaleX(${known ? now.part : 0})` }} />
       </span>
-      <IconButton icon={X} size={17} label="Arrêter" onClick={() => stopLink(now.id)} />
+      <IconButton
+        icon={X}
+        size={17}
+        label="Arrêter"
+        onClick={(e) =>
+          all.length < 2
+            ? stopLink(now.id)
+            : openMenu(e, [
+                { label: "Arrêter ce son", run: () => stopLink(now.id) },
+                { label: "Tout arrêter", run: () => stopLink() },
+              ])
+        }
+      />
     </div>
   );
 }

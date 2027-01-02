@@ -99,6 +99,10 @@ export interface Link {
   track: number | null;
   /** Vrai s'il y était déjà. */
   known: boolean;
+  /** La liste dont il vient. */
+  list: number | null;
+  /** Vrai si son échec a arrêté aussi tous ceux qui attendaient. */
+  halt: boolean;
 }
 export interface Links {
   jobs: Link[];

@@ -8,6 +8,11 @@ import { Button, useFocusInside } from "./ui";
 const closeMenu = () => useApp.setState({ menu: null });
 const closeAsk = () => useApp.setState({ ask: null });
 
+/** Chaque question a sa fenêtre : la même, reposée pendant que l'autre se referme, ne doit pas en reprendre le texte. */
+const asked = new WeakMap<Ask, number>();
+let last = 0;
+const keyOf = (a: Ask) => asked.get(a) ?? (asked.set(a, ++last), last);
+
 export function Floating() {
   const menu = useApp((s) => s.menu);
   const ask = useApp((s) => s.ask);
@@ -15,7 +20,7 @@ export function Floating() {
   return (
     <>
       {menu && <Menu key={menu.items.map((i) => i.label).join()} {...menu} />}
-      <AnimatePresence>{ask && <Dialog key={ask.title} {...ask} />}</AnimatePresence>
+      <AnimatePresence>{ask && <Dialog key={keyOf(ask)} {...ask} />}</AnimatePresence>
       <div className="toasts" role="status">
         <AnimatePresence>
           {toasts.map((t) => (

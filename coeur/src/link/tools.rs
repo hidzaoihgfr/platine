@@ -106,7 +106,7 @@ pub fn ready(dir: &Path, again: bool, step: &mut dyn FnMut(f32) -> bool) -> Resu
         let _ = fs::remove_dir_all(&to);
         let done = unzip(&zip, &part).and_then(|()| fs::rename(&part, &to));
         let _ = fs::remove_file(&zip);
-        done.map_err(|_| Missed::Disk)?;
+        done?;
         shelf.0.insert(s.name.into(), (version, now()));
         shelf.write(dir);
         // Les versions d'avant ne servent plus.
@@ -117,7 +117,8 @@ pub fn ready(dir: &Path, again: bool, step: &mut dyn FnMut(f32) -> bool) -> Resu
         }
     }
     let [reader, deno] = [0, 1].map(|i| shelf.exe(dir, &SOURCES[i]));
-    Ok((Tools { reader: reader.ok_or(Missed::Disk)?, deno }, fresh))
+    // À peine rangé, et déjà plus là : un antivirus est passé.
+    Ok((Tools { reader: reader.ok_or(Missed::Barred)?, deno }, fresh))
 }
 
 fn unzip(from: &Path, to: &Path) -> io::Result<()> {

@@ -23,8 +23,11 @@ impl From<rusqlite::Error> for Error {
 }
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
-        Error(format!("Le disque ne répond pas ({e})."))
+        if is_full(&e) { "Il n'y a plus de place sur ce disque.".into() } else { Error(format!("Le disque ne répond pas ({e}).")) }
     }
+}
+pub fn is_full(e: &std::io::Error) -> bool {
+    matches!(e.kind(), std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded)
 }
 impl From<serde_json::Error> for Error {
     fn from(e: serde_json::Error) -> Self {

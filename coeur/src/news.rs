@@ -76,6 +76,7 @@ fn phrase(m: Missed) -> Error {
         Missed::Away | Missed::Stopped => AWAY.into(),
         Missed::Spoiled => "La nouvelle version est arrivée abîmée. Platine réessaiera.".into(),
         Missed::Disk => "Il n'y a pas assez de place sur ce PC pour la nouvelle version.".into(),
+        Missed::Barred => "Ce PC n'a pas laissé entrer la nouvelle version. Un antivirus l'a peut-être arrêtée.".into(),
     })
 }
 

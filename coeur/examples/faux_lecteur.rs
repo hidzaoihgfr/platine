@@ -15,7 +15,13 @@ fn main() {
     // Ce que Platine promet de toujours demander.
     assert!(args.contains(&"--ignore-config".into()) && args[args.len() - 2] == "--", "{args:?}");
     if args.contains(&"--flat-playlist".into()) {
-        for (id, title) in [("liste000001", "Solane - Mars en été (Clip officiel)"), ("liste000002", "Solane - Piscine vide"), ("privee00001", "[Private video]")] {
+        if url.ends_with("PLperdue_perdue") {
+            eprintln!("ERROR: [youtube:tab] PLperdue_perdue: YouTube said: The playlist does not exist.");
+            std::process::exit(1);
+        }
+        // Celle-ci est si longue que YouTube s'en agace en chemin.
+        let third = if url.ends_with("PLlongue_longue") { ("freine00001", "Solane - Juillet encore") } else { ("privee00001", "[Private video]") };
+        for (id, title) in [("liste000001", "Solane - Mars en été (Clip officiel)"), ("liste000002", "Solane - Piscine vide"), third, ("liste000003", "Solane - Septembre non")].into_iter().take(if third.0 == "freine00001" { 4 } else { 3 }) {
             say(format!("PLATINE-LISTE|{}", json!({ "id": id, "title": title })));
         }
         return;
@@ -27,6 +33,7 @@ fn main() {
     };
     match &id[..6] {
         "privee" => fail("Private video. Sign in if you've been granted access to this video"),
+        "freine" => fail("Video unavailable. This content isn’t available, try again later. The current session has been rate-limited by YouTube for up to an hour."),
         "casse0" => fail("Unable to extract player response; please report this issue on https://github.com/yt-dlp/yt-dlp/issues"),
         "direct" => return say("[download] Un direct does not pass filter (!is_live), skipping ..".into()),
         _ => {}
@@ -35,6 +42,7 @@ fn main() {
         "connu000001" => ("Marée basse", Some("Marée basse"), vec!["Nora Velin", "Solane"], Some("Marée basse")),
         "liste000001" => ("Solane - Mars en été (Clip officiel)", None, vec![], None),
         "liste000002" => ("Solane - Piscine vide", None, vec![], None),
+        "liste000003" => ("Solane - Septembre non", None, vec![], None),
         _ => ("Ana Corail - Neige d'avril: la suite? (Official Video) [4K]", None, vec![], None),
     };
     if !id.starts_with("muette") {

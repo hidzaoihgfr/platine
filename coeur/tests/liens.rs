@@ -126,6 +126,62 @@ fn a_whole_list() {
     assert!(!pc.core.is_adding());
 }
 
+/// YouTube se fâche au milieu d'une longue liste : on s'arrête là, on le dit une fois, et le même lien reprend la suite.
+#[test]
+fn a_list_that_youtube_slows_down() {
+    let pc = Pc::new().with_folder();
+    let list = json!({ "url": "https://www.youtube.com/playlist?list=PLlongue_longue" });
+    for known in [false, true] {
+        let before = pc.jobs().len();
+        pc.call("link_add", list.clone());
+        pc.until("les quatre", || pc.jobs().len() == before + 4 && !pc.core.is_adding());
+        let jobs = pc.jobs()[before..].to_vec();
+        assert_eq!(jobs.iter().map(|j| j["step"].as_str().unwrap()).collect::<Vec<_>>(), ["done", "done", "failed", "failed"]);
+        assert!(jobs.iter().all(|j| j["list"] == jobs[0]["list"] && j["list"].is_u64()));
+        assert_eq!((&jobs[0]["known"], &jobs[1]["known"]), (&json!(known), &json!(known)));
+        let why = jobs[2]["error"].as_str().unwrap();
+        assert!(why.contains("trop de choses") && why.contains("reprendra"), "{why}");
+        assert_eq!((&jobs[2]["halt"], &jobs[3]["halt"], &jobs[3]["error"]), (&json!(true), &json!(false), &Value::Null), "le quatrième n'a même pas essayé");
+    }
+    assert_eq!(fs::read_dir(pc.music().join("YouTube")).unwrap().count(), 2);
+    let j = pc.ended(pc.call("link_add", json!({ "url": "https://www.youtube.com/playlist?list=PLperdue_perdue" })).as_u64().unwrap());
+    assert_eq!(j["error"], "Cette liste n'existe plus, ou elle est privée.");
+}
+
+/// Un lien seul n'attend pas derrière une liste entière, et l'on peut tout arrêter d'un coup.
+#[test]
+fn one_link_goes_first() {
+    let pc = Pc::new().with_folder();
+    let slow = pc.add("lent0000001");
+    pc.call("link_add", json!({ "url": "https://www.youtube.com/playlist?list=PLessai_essai" }));
+    let single = pc.add("lent0000002");
+    pc.until("il arrive", || pc.job(slow)["step"] == "coming");
+    pc.call("link_stop", json!({ "id": slow }));
+    // La liste s'ouvre, puis le lien seul passe devant ses trois sons.
+    pc.until("le lien seul", || pc.job(single)["step"] == "coming");
+    let waiting = |step: &str| pc.jobs().iter().filter(|j| j["list"].is_u64() && j["step"] == step).count();
+    assert_eq!(waiting("waiting"), 3);
+    pc.call("link_stop", json!({}));
+    pc.until("plus rien", || !pc.core.is_adding());
+    assert_eq!(waiting("failed"), 3);
+    assert!(pc.jobs().iter().all(|j| j["step"] == "failed" && j["error"].is_null()), "{:?}", pc.jobs());
+    assert!(!pc.music().join("YouTube").exists());
+}
+
+/// Le dossier d'avant n'est plus dans Platine : son fichier est encore sur le disque, mais le morceau n'est plus là. Il revient.
+#[test]
+fn a_folder_that_was_removed() {
+    let pc = Pc::new().with_folder();
+    assert_eq!(pc.ended(pc.add("nouveau0001"))["step"], "done");
+    pc.call("remove_folder", json!({ "path": pc.music() }));
+    let other = pc.tmp.path().join("Autre");
+    fs::create_dir(&other).unwrap();
+    pc.call("add_folder", json!({ "path": other }));
+    let j = pc.ended(pc.add("nouveau0001"));
+    assert!(j["known"] == false && j["track"].is_i64(), "{j}");
+    assert_eq!((fs::read_dir(other.join("YouTube")).unwrap().count(), fs::read_dir(pc.music().join("YouTube")).unwrap().count()), (1, 1));
+}
+
 #[test]
 fn says_what_goes_wrong() {
     let pc = Pc::new();

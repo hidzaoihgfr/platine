@@ -186,7 +186,7 @@ impl Core {
             "web_clean" => done(web::clean(self)?),
             "links" => link::status(self)?,
             "link_add" => json!(link::add(self, &arg::<String>(args, "url")?)?),
-            "link_stop" => done(link::stop(self, arg(args, "id")?)),
+            "link_stop" => done(link::stop(self, arg(args, "id")?)), // sans numéro : tous
             "update" => news::status(self),
             "update_look" => {
                 news::look(self)?;

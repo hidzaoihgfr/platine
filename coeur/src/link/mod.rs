@@ -5,7 +5,11 @@ mod sound;
 mod tools;
 mod what;
 
-use crate::{error::Res, github::Missed, library, pictures, scan, Core, Error};
+use crate::{
+    error::{is_full, Res},
+    github::Missed,
+    library, pictures, scan, Core, Error,
+};
 use lofty::{
     config::WriteOptions,
     file::{AudioFile, TaggedFileExt},
@@ -38,6 +42,8 @@ const MANY: usize = 200;
 const LONGEST: u32 = 6 * 3600;
 /// Sans un mot pendant ce temps, l'outil ne finira plus.
 const SILENCE: Duration = Duration::from_secs(4 * 60);
+/// Entre deux sons d'une liste : sans cette pause, YouTube finit par se méfier, et ne donne plus rien pendant une heure.
+const BREATH: Duration = Duration::from_secs(6);
 const WATCH: &str = "https://www.youtube.com/watch?v=";
 
 #[derive(Serialize, Clone, Copy, PartialEq, Debug)]
@@ -66,6 +72,10 @@ struct Job {
     track: Option<i64>,
     /// Vrai s'il y était déjà.
     known: bool,
+    /// La liste dont il vient.
+    list: Option<u64>,
+    /// Vrai si son échec arrête aussi tous ceux qui attendaient.
+    halt: bool,
     #[serde(skip)]
     stop: Arc<AtomicBool>,
     #[serde(skip)]
@@ -85,6 +95,8 @@ pub struct Links {
 enum Trouble {
     Stopped,
     Say(String),
+    /// Les suivants échoueraient pareil : autant s'arrêter là.
+    Halt(String),
     /// YouTube a sans doute changé : un outil plus récent y arrivera peut-être.
     Stale(String),
 }
@@ -155,24 +167,33 @@ pub fn status(core: &Core) -> Res<Value> {
 pub fn add(core: &Arc<Core>, text: &str) -> Res<u64> {
     let target = what::parse(text).ok_or("Ce n'est pas le lien d'une vidéo YouTube.")?;
     folder(core)?;
-    let id = push(core, target, None);
+    let id = push(core, target, None, None);
     wake(core);
     Ok(id)
 }
 
-pub fn stop(core: &Core, id: u64) {
-    core.links.set(id, |j| {
+/// Arrête ce son, ou tous.
+pub fn stop(core: &Core, id: Option<u64>) {
+    for j in core.links.jobs.lock().iter_mut().filter(|j| j.ended.is_none() && id.is_none_or(|id| j.id == id)) {
         j.stop.store(true, Relaxed);
         if j.step == Step::Waiting {
             (j.step, j.ended) = (Step::Failed, Some(Instant::now()));
         }
-    });
+    }
 }
 
-fn push(core: &Core, target: Target, title: Option<String>) -> u64 {
+fn push(core: &Core, target: Target, title: Option<String>, list: Option<u64>) -> u64 {
     let id = core.links.last.fetch_add(1, Relaxed) + 1;
-    core.links.jobs.lock().push(Job { id, target, title, step: Step::Waiting, part: 0.0, error: None, track: None, known: false, stop: Default::default(), ended: None });
+    core.links.jobs.lock().push(Job { id, target, title, step: Step::Waiting, part: 0.0, error: None, track: None, known: false, list, halt: false, stop: Default::default(), ended: None });
     id
+}
+
+/// Le prochain à venir. Un lien donné seul passe devant ceux d'une longue liste.
+fn next(core: &Core) -> Option<Job> {
+    let jobs = core.links.jobs.lock();
+    let mut waiting = jobs.iter().filter(|j| j.step == Step::Waiting);
+    let first = waiting.next()?;
+    Some(if first.list.is_none() { first } else { waiting.find(|j| j.list.is_none()).unwrap_or(first) }.clone())
 }
 
 /// Un son à la fois : la connexion de la maison sert aussi à autre chose.
@@ -187,8 +208,7 @@ fn wake(core: &Arc<Core>) {
         .spawn(move || loop {
             let job = {
                 let mut working = shared.links.working.lock();
-                let next = shared.links.jobs.lock().iter().find(|j| j.step == Step::Waiting).cloned();
-                let Some(j) = next else {
+                let Some(j) = next(&shared) else {
                     *working = false;
                     break;
                 };
@@ -196,23 +216,47 @@ fn wake(core: &Arc<Core>) {
             };
             let r = catch_unwind(AssertUnwindSafe(|| work(&shared, &job))).unwrap_or_else(|_| Err(Trouble::Say("Platine a trébuché sur ce lien.".into())));
             let _ = fs::remove_dir_all(shared.links.room());
-            shared.links.set(job.id, |j| {
-                j.ended = Some(Instant::now());
-                match r {
-                    Ok((track, known)) => (j.step, j.part, j.track, j.known) = (Step::Done, 1.0, track, known),
-                    Err(Trouble::Stopped) => j.step = Step::Failed,
-                    Err(Trouble::Say(why) | Trouble::Stale(why)) => (j.step, j.error) = (Step::Failed, Some(why)),
-                }
-            });
+            let asked = !matches!(r, Ok((_, true)) | Err(Trouble::Stopped));
+            finish(&shared, job.id, r);
+            let start = Instant::now();
+            while asked && shared.links.other.get().is_none() && start.elapsed() < BREATH && next(&shared).is_some_and(|j| j.list.is_some()) {
+                std::thread::sleep(Duration::from_millis(200));
+            }
         })
         .is_ok();
+}
+
+/// Note comment ce son a fini. Une panne qui attend aussi les suivants les arrête tous, et le dit une seule fois.
+fn finish(core: &Core, id: u64, r: Result<(Option<i64>, bool), Trouble>) {
+    let mut jobs = core.links.jobs.lock();
+    let mut left = 0;
+    if matches!(r, Err(Trouble::Halt(_))) {
+        for j in jobs.iter_mut().filter(|j| j.step == Step::Waiting) {
+            (j.step, j.ended) = (Step::Failed, Some(Instant::now()));
+            left += 1;
+        }
+    }
+    let Some(j) = jobs.iter_mut().find(|j| j.id == id) else { return };
+    j.ended = Some(Instant::now());
+    match r {
+        Ok((track, known)) => (j.step, j.part, j.track, j.known) = (Step::Done, 1.0, track, known),
+        Err(Trouble::Stopped) => j.step = Step::Failed,
+        Err(Trouble::Say(why) | Trouble::Stale(why)) => (j.step, j.error) = (Step::Failed, Some(why)),
+        Err(Trouble::Halt(why)) => {
+            let why = if left > 0 { format!("{why} Avec le même lien, Platine reprendra là où il en était.") } else { why };
+            (j.step, j.error, j.halt) = (Step::Failed, Some(why), true);
+        }
+    }
 }
 
 /// D'un lien à un morceau de la bibliothèque. Rend son numéro, et s'il y était déjà.
 fn work(core: &Arc<Core>, job: &Job) -> Result<(Option<i64>, bool), Trouble> {
     if let Target::Video(v) = &job.target {
         if let Some(there) = kept(core).get(v).map(PathBuf::from).filter(|f| f.is_file()) {
-            return Ok((track_of(core, &there, Duration::from_secs(20)), true));
+            // Le fichier est là, mais plus dans la bibliothèque : la personne a retiré ce dossier. Il revient alors dans un autre.
+            if let Some(t) = track_of(core, &there, Duration::from_secs(2)) {
+                return Ok((Some(t), true));
+            }
         }
     }
     let links = &core.links;
@@ -228,9 +272,10 @@ fn work(core: &Arc<Core>, job: &Job) -> Result<(Option<i64>, bool), Trouble> {
                 })
                 .map_err(|m| match m {
                     Missed::Stopped => Trouble::Stopped,
-                    Missed::Away => Trouble::Say("Les outils pour lire YouTube ne sont pas arrivés. Ce PC est-il relié à internet ?".into()),
-                    Missed::Spoiled => Trouble::Say("Les outils pour lire YouTube sont arrivés abîmés. Réessaie.".into()),
-                    Missed::Disk => Trouble::Say("Il n'y a pas assez de place sur ce PC.".into()),
+                    Missed::Away => Trouble::Halt("Les outils pour lire YouTube ne sont pas arrivés. Ce PC est-il relié à internet ?".into()),
+                    Missed::Spoiled => Trouble::Halt("Les outils pour lire YouTube sont arrivés abîmés. Réessaie.".into()),
+                    Missed::Disk => Trouble::Halt("Il n'y a plus de place sur ce PC.".into()),
+                    Missed::Barred => Trouble::Halt("Un antivirus a sans doute bloqué l'outil qui lit YouTube. Autorise « yt-dlp », puis réessaie.".into()),
                 })?
             }
         };
@@ -263,12 +308,13 @@ fn expand(core: &Arc<Core>, job: &Job, tools: &tools::Tools, list: &str) -> Resu
                 found.push((t, v["title"].as_str().map(what::clean)));
             }
         }
-    })?;
+    })
+    .map_err(|e| if let Trouble::Say(_) = e { Trouble::Say("Cette liste n'existe plus, ou elle est privée.".into()) } else { e })?;
     if found.is_empty() {
         return Err(Trouble::Say("Cette liste est vide, ou privée.".into()));
     }
     for (t, title) in found {
-        push(core, t, title);
+        push(core, t, title, Some(job.id));
     }
     // La liste elle-même n'est pas un son : elle laisse la place à ce qu'elle contient.
     core.links.jobs.lock().retain(|j| j.id != job.id);
@@ -362,7 +408,7 @@ fn label(mp3: &Path, w: &What, image: Option<Vec<u8>>, url: &str) -> Res<()> {
 
 /// Range le fichier sous ce nom, ou sous un nom voisin s'il est pris. Il n'apparaît qu'une fois entier.
 fn shelve(from: &Path, dir: &Path, name: &str) -> Res<PathBuf> {
-    let bad = |_| Error(format!("Platine n'a pas le droit d'écrire dans « {} ».", dir.display()));
+    let bad = |e: std::io::Error| if is_full(&e) { e.into() } else { Error(format!("Platine n'a pas le droit d'écrire dans « {} ».", dir.display())) };
     fs::create_dir_all(dir).map_err(bad)?;
     let to = (1..1000).map(|n| dir.join(if n == 1 { format!("{name}.mp3") } else { format!("{name} ({n}).mp3") })).find(|f| !f.exists()).ok_or("Il y a déjà trop de morceaux de ce nom.")?;
     let part = to.with_extension("mp3.part");
@@ -441,7 +487,7 @@ fn run(tools: &tools::Tools, dir: &Path, args: &[&str], stop: &AtomicBool, mut h
             }
             Err(mpsc::RecvTimeoutError::Timeout) if last.elapsed() > SILENCE => {
                 kill(&mut child);
-                return Err(Trouble::Say("YouTube met trop longtemps à répondre. Réessaie plus tard.".into()));
+                return Err(Trouble::Halt("YouTube met trop longtemps à répondre. Réessaie plus tard.".into()));
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -460,14 +506,19 @@ fn explain(said: &str) -> Trouble {
     let low = said.to_lowercase();
     let has = |all: &[&str]| all.iter().any(|w| low.contains(w));
     let say = |s: &str| Trouble::Say(s.into());
-    if has(&["not a bot", "http error 429", "too many requests"]) {
-        say("YouTube se méfie de ce PC pour l'instant. Réessaie dans une heure ou deux.")
+    if has(&["not a bot", "http error 429", "too many requests", "rate-limit", "rate limit", "try again later"]) {
+        Trouble::Halt("YouTube trouve que ce PC lui demande trop de choses. Réessaie dans une heure ou deux.".into())
+    } else if has(&["requested format is not available", "only images are available"]) {
+        // La vidéo est bien là : c'est l'outil qui ne sait plus en prendre le son.
+        Trouble::Stale("YouTube n'a pas donné le son de cette vidéo. Réessaie plus tard.".into())
     } else if has(&["private video", "video is private"]) {
         say("Cette vidéo est privée.")
     } else if has(&["confirm your age", "age-restricted", "inappropriate for some users"]) {
         say("YouTube réserve cette vidéo aux adultes connectés : Platine ne peut pas la lire.")
     } else if has(&["members-only", "members only", "join this channel"]) {
         say("Cette vidéo est réservée aux membres de la chaîne.")
+    } else if has(&["premium members", "requires payment", "requires purchase"]) {
+        say("Cette vidéo est payante : Platine ne peut pas la lire.")
     } else if has(&["drm protected", "drm-protected"]) {
         say("Cette vidéo est protégée contre la copie.")
     } else if has(&["premieres in", "live event will begin", "live event has ended", "is upcoming"]) {
@@ -477,9 +528,9 @@ fn explain(said: &str) -> Trouble {
     } else if has(&["video unavailable", "is not available", "has been removed", "no longer available", "account associated with this video has been terminated", "does not exist"]) {
         say("Cette vidéo n'est plus disponible.")
     } else if has(&["getaddrinfo", "timed out", "connection", "network is unreachable", "temporary failure in name resolution", "failed to resolve"]) {
-        say("YouTube ne répond pas. Ce PC est-il relié à internet ?")
+        Trouble::Halt("YouTube ne répond pas. Ce PC est-il relié à internet ?".into())
     } else if has(&["no space left", "not enough space"]) {
-        say("Il n'y a plus de place sur ce PC.")
+        Trouble::Halt("Il n'y a plus de place sur ce PC.".into())
     } else {
         let line = said.lines().filter_map(|l| l.trim().strip_prefix("ERROR: ")).next_back().unwrap_or_default();
         let short: String = line.split(';').next().unwrap_or_default().chars().take(140).collect();
@@ -495,15 +546,19 @@ mod tests {
     fn says_why() {
         let why = |s: &str| match explain(s) {
             Trouble::Say(w) => w,
+            Trouble::Halt(w) => format!("! {w}"),
             Trouble::Stale(w) => format!("? {w}"),
             Trouble::Stopped => "arrêté".into(),
         };
         for (said, word) in [
             ("ERROR: [youtube] aqz-KE-bpKQ: Private video. Sign in if you've been granted access to this video", "privée"),
-            ("ERROR: [youtube] aqz-KE-bpKQ: Sign in to confirm you’re not a bot. Use --cookies", "se méfie"),
+            ("ERROR: [youtube] aqz-KE-bpKQ: Sign in to confirm you’re not a bot. Use --cookies", "! YouTube trouve"),
+            ("ERROR: [youtube] aqz-KE-bpKQ: Video unavailable. This content isn’t available, try again later. The current session has been rate-limited by YouTube for up to an hour.", "! YouTube trouve"),
+            ("ERROR: [youtube] aqz-KE-bpKQ: Requested format is not available. Use --list-formats for a list of available formats", "? YouTube n'a pas donné le son"),
+            ("ERROR: [youtube] aqz-KE-bpKQ: This video is only available to Music Premium members", "payante"),
             ("ERROR: [youtube] aqz-KE-bpKQ: Sign in to confirm your age. This video may be inappropriate for some users.", "adultes"),
             ("ERROR: [youtube] aqz-KE-bpKQ: Video unavailable. This video has been removed by the uploader", "plus disponible"),
-            ("ERROR: [youtube] aqz-KE-bpKQ: Unable to download API page: <urlopen error [Errno 11001] getaddrinfo failed>", "internet"),
+            ("ERROR: [youtube] aqz-KE-bpKQ: Unable to download API page: <urlopen error [Errno 11001] getaddrinfo failed>", "! YouTube ne répond pas"),
             ("ERROR: [youtube] aqz-KE-bpKQ: The uploader has not made this video available in your country", "pays"),
             ("WARNING: x\nERROR: [youtube] aqz-KE-bpKQ: Unable to extract player response; please report this issue", "? YouTube n'a pas donné ce son : [youtube] aqz-KE-bpKQ: Unable to extract player response"),
             ("", "? YouTube n'a pas donné"),

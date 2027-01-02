@@ -539,16 +539,21 @@ await test("un lien YouTube devient un morceau", async () => {
   await bar.locator("text=/téléchargement [1-9]/").waitFor();
   await bar.locator("text=Neige d'avril: la suite?").waitFor();
   // Collé n'importe où, un lien demande tout de suite à être ajouté.
-  await page.evaluate(() => { const d = new DataTransfer(); d.setData("text", "https://www.youtube.com/playlist?list=PLessai_essai"); document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); });
-  same(await field.inputValue(), "https://www.youtube.com/playlist?list=PLessai_essai");
-  await page.click('[role=dialog] >> role=button[name="Ajouter"]');
+  const paste = async (url) => {
+    await until("la fenêtre d'avant est partie", async () => (await page.locator("[role=dialog]").count()) === 0);
+    await page.evaluate((url) => { const d = new DataTransfer(); d.setData("text", url); document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); }, url);
+    same(await field.inputValue(), url);
+    await page.click('[role=dialog] >> role=button[name="Ajouter"]');
+  };
+  await paste("https://www.youtube.com/playlist?list=PLessai_essai");
   await bar.locator("text=puis 1 autre").waitFor();
   await page.screenshot({ path: join(results, "lien-arrive.png") });
   // Arrêter celui-ci laisse passer la liste, dont une vidéo est privée.
   await bar.getByRole("button", { name: "Arrêter" }).click();
-  // Sans optimisation, la conversion est lente sur une machine occupée.
-  await toast("« Mars en été » est dans ta bibliothèque", 40000);
-  await toast("Cette vidéo est privée.", 40000);
+  await page.click('role=menuitem[name="Arrêter ce son"]');
+  // Une liste ne parle qu'une fois, à la fin. Sans optimisation, la conversion est lente sur une machine occupée.
+  await toast("2 sons ajoutés à ta bibliothèque, 1 son n’a pas pu venir", 60000);
+  same(await page.locator(".toast").count(), 1, "les messages :");
   await until("plus rien n'arrive", async () => (await bar.count()) === 0);
   same((await listed()).slice(0, 2).sort(), ["Mars en été", "Piscine vide"], "les derniers arrivés :");
   // Dans la recherche aussi, et le même lien ne fait pas deux morceaux.
@@ -560,6 +565,17 @@ await test("un lien YouTube devient un morceau", async () => {
   await until("il se joue", async () => (await title()) === "Piscine vide" && (await playing()));
   await page.keyboard.press("Escape");
   await page.click('.buttons >> role=button[name="Pause"]');
+  // Une liste dont YouTube s'agace : ce qui est venu reste, et Platine dit comment avoir la suite.
+  await paste("https://www.youtube.com/playlist?list=PLlongue_longue");
+  await toast("YouTube trouve que ce PC lui demande trop de choses", 40000);
+  await until("plus rien n'arrive", async () => (await bar.count()) === 0);
+  // Tout arrêter, d'un coup.
+  await paste("https://youtu.be/lent0000002");
+  await paste("https://www.youtube.com/playlist?list=PLessai_essai");
+  await bar.locator("text=puis 1 autre").waitFor();
+  await bar.getByRole("button", { name: "Arrêter" }).click();
+  await page.click('role=menuitem[name="Tout arrêter"]');
+  await until("plus rien n'arrive", async () => (await bar.count()) === 0);
 });
 
 part = "iPhone et web";
