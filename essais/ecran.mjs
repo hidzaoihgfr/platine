@@ -660,7 +660,8 @@ await test("une nouvelle version s'annonce, et s'installe quand on veut", async 
   // Ailleurs dans Platine, un message suffit. Et il ne revient pas sans cesse.
   await call("set_note", { key: "version", value: "0.0.1" });
   await page.reload();
-  await toast(`Platine ${version} est installé`).catch(() => toast("Platine 99.0.0 est prêt"));
+  // Le second message prend la place du premier, parfois aussitôt.
+  await page.waitForSelector(`.toast >> text=/Platine (${version.replaceAll(".", "\\.")} est installé|99\\.0\\.0 est prêt)/`);
   await toast("Platine 99.0.0 est prêt");
   const asked = page.waitForResponse((r) => r.url().endsWith("/commande/update_install"));
   await page.click('.toast >> role=button[name="Installer"]');

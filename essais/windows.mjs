@@ -112,7 +112,8 @@ const views = () =>
   ps(`@(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | ? { $_.CommandLine -match 'platine|app\\.musique\\.bureau' } | % { if ($_.CommandLine -match '--type=([\\w-]+)') { $Matches[1] } else { 'principal' } }) -join ' '`);
 /** Repart d'un Windows où aucun Platine n'est ouvert, même si l'essai d'avant a mal fini. */
 async function afresh() {
-  ps("Stop-Process -Name platine -Force -ErrorAction SilentlyContinue");
+  // Rien à fermer n'est pas une erreur.
+  ps("Stop-Process -Name platine -Force -ErrorAction SilentlyContinue; exit 0");
   await wait(1500);
   await start();
 }
