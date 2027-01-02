@@ -209,9 +209,11 @@ pub fn link(core: &Arc<Core>, id: &str, secret: &str) -> Res<()> {
     // Le même nom à chaque fois : se relier retrouve ce qui est déjà en ligne.
     let name = format!("platine-{}", phone::identity(core)?);
     let bucket = s.bucket(&name)?;
+    // Ce qu'un ancien PC a laissé là. Ne pas réussir à le savoir n'empêche pas de se relier.
     let mut others = vec![];
-    for (id, name) in s.others(&name)? {
-        let bytes = elsewhere(&s.files, &owner, &name).list()?.iter().filter(|f| is_ours(&f.name)).map(|f| f.size).sum();
+    for (id, name) in s.others(&name).unwrap_or_default() {
+        let space = elsewhere(&s.files, &owner, &name);
+        let bytes = patient(|| space.list()).unwrap_or_default().iter().filter(|f| is_ours(&f.name)).map(|f| f.size).sum();
         if bytes > 0 {
             others.push(Other { id, name, bytes });
         }
