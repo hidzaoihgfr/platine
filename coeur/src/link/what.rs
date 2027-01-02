@@ -45,14 +45,15 @@ pub struct What {
 }
 
 /// Ce qui ne parle que de la vidéo, pas du morceau.
-const NOISE: [&str; 44] = [
+const NOISE: [&str; 52] = [
     "official", "officiel", "officielle", "oficial", "offizielles", "video", "vidéo", "videoclip", "clip", "audio", "music", "musique", "musical", "lyrics", "lyric", "paroles", "letra", "visualizer", "visualiser", "visualizador", "hd", "hq", "uhd", "4k",
     "8k", "1080p", "720p", "2160p", "60fps", "mv", "m/v", "pv", "full", "with", "avec", "en", "de", "la", "the", "and", "et", "sous-titres", "subtitles", "explicit",
+    "remastered", "remaster", "vidéoclip", "son", "version", "traduction", "vostfr", "premiere",
 ];
 /// Sans l'un de ces mots, « (with the band) » ou « (en la playa) » restent dans le titre.
-const SURE: [&str; 30] = [
+const SURE: [&str; 31] = [
     "official", "officiel", "officielle", "oficial", "offizielles", "video", "vidéo", "videoclip", "clip", "audio", "lyrics", "lyric", "paroles", "letra", "visualizer", "visualiser", "visualizador", "hd", "hq", "uhd", "4k", "8k", "1080p", "720p", "2160p",
-    "60fps", "mv", "m/v", "pv", "explicit",
+    "60fps", "mv", "m/v", "pv", "explicit", "vidéoclip",
 ];
 
 fn is_noise(s: &str) -> bool {
@@ -79,9 +80,12 @@ pub fn clean(title: &str) -> String {
             }
         }
     }
-    let parts: Vec<String> = s.split(['|', '｜']).map(tidy).filter(|p| !p.is_empty()).collect();
+    let parts: Vec<String> = s.replace(" // ", " | ").split(['|', '｜']).map(tidy).filter(|p| !p.is_empty()).collect();
+    let noisy = parts.iter().any(|p| is_noise(p));
+    // « Titre // Clip officiel // 2021 » : l'année ne compte pas non plus, à côté d'une mention de ce genre.
+    let is_extra = |p: &String| is_noise(p) || (noisy && p.len() == 4 && p.bytes().all(|b| b.is_ascii_digit()));
     // Un morceau peut s'appeler « Audio » : ce qui reste seul est bien le titre.
-    let kept: Vec<String> = if parts.iter().all(|p| is_noise(p)) { parts.into_iter().take(1).collect() } else { parts.into_iter().filter(|p| !is_noise(p)).collect() };
+    let kept: Vec<String> = if parts.iter().all(is_extra) { parts.into_iter().take(1).collect() } else { parts.into_iter().filter(|p| !is_extra(p)).collect() };
     let mut s = kept.join(" | ");
     // « Artiste - Titre - Official Video »
     while let Some((before, _)) = s.rsplit_once(" - ").filter(|(_, end)| is_noise(end)) {
@@ -179,6 +183,13 @@ mod tests {
             ("Marée haute (Solane Remix) Official Video", "Marée haute (Solane Remix)"),
             ("Nora Velin - Marée haute - Official Audio", "Nora Velin - Marée haute"),
             ("【MV】Marée haute", "Marée haute"),
+            ("Nora Velin - Marée haute // Clip officiel // 2021", "Nora Velin - Marée haute"),
+            ("Nora Velin – Marée haute (Official Video Remastered)", "Nora Velin – Marée haute"),
+            ("Nora Velin - Marée haute (Official Audio) ft. Solane, Milo Sand", "Nora Velin - Marée haute ft. Solane, Milo Sand"),
+            ("Marée haute (Remastered 2011)", "Marée haute (Remastered 2011)"),
+            ("Marée haute (Official Video [4K])", "Marée haute"),
+            ("1999 | 2001", "1999 | 2001"),
+            ("AC//DC", "AC//DC"),
             ("Video Games", "Video Games"),
             ("Audio (Official Audio)", "Audio"),
             ("(Official Video)", "(Official Video)"),
