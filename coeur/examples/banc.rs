@@ -34,7 +34,7 @@ fn main() {
         core.follow_news(mine["version"].as_str().unwrap(), Path::new(data), Some(page));
     }
     if let Ok(tool) = std::env::var("LECTEUR") {
-        core.use_link_tool(Path::new(&tool), "http://x/watch?v=");
+        core.use_link_site(Some(Path::new(&tool)), "http://x/watch?v=");
     }
     let home = Arc::new(Path::new(data).to_path_buf());
     // Les mêmes interdits que dans l'application, à ceci près que la musique arrive ici par la même adresse.

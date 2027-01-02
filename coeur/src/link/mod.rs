@@ -78,8 +78,8 @@ pub struct Links {
     working: Mutex<bool>,
     last: AtomicU64,
     dir: OnceLock<PathBuf>,
-    /// Pour les essais : un autre outil, et une autre adresse que YouTube.
-    other: OnceLock<(PathBuf, String)>,
+    /// Pour les essais : une autre adresse que YouTube, et parfois un autre outil.
+    other: OnceLock<(Option<PathBuf>, String)>,
 }
 
 enum Trouble {
@@ -117,8 +117,11 @@ impl Links {
     fn tools(&self) -> PathBuf {
         self.dir().join("outils")
     }
-    pub fn use_other(&self, tool: &Path, url: &str) {
-        let _ = self.other.set((tool.into(), url.into()));
+    pub fn use_other(&self, tool: Option<&Path>, url: &str) {
+        let _ = self.other.set((tool.map(Into::into), url.into()));
+    }
+    fn fake(&self) -> Option<&PathBuf> {
+        self.other.get().and_then(|o| o.0.as_ref())
     }
     fn set(&self, id: u64, f: impl FnOnce(&mut Job)) {
         if let Some(j) = self.jobs.lock().iter_mut().find(|j| j.id == id) {
@@ -146,7 +149,7 @@ pub fn status(core: &Core) -> Res<Value> {
     let folder = folder(core).ok().map(|f| f.join(SHELF));
     let mut jobs = core.links.jobs.lock();
     jobs.retain(|j| j.ended.is_none_or(|t| t.elapsed() < Duration::from_secs(120)));
-    Ok(json!({ "jobs": *jobs, "folder": folder, "tools": core.links.other.get().is_some() || tools::are_here(&core.links.tools()) }))
+    Ok(json!({ "jobs": *jobs, "folder": folder, "tools": core.links.fake().is_some() || tools::are_here(&core.links.tools()) }))
 }
 
 pub fn add(core: &Arc<Core>, text: &str) -> Res<u64> {
@@ -215,8 +218,8 @@ fn work(core: &Arc<Core>, job: &Job) -> Result<(Option<i64>, bool), Trouble> {
     let links = &core.links;
     let mut again = false;
     loop {
-        let (tools, fresh) = match links.other.get() {
-            Some((tool, _)) => (tools::Tools { reader: tool.clone(), deno: None }, false),
+        let (tools, fresh) = match links.fake() {
+            Some(tool) => (tools::Tools { reader: tool.clone(), deno: None }, false),
             None => {
                 links.step(job.id, Step::Tools, 0.0);
                 tools::ready(&links.tools(), again, &mut |p| {
@@ -237,7 +240,7 @@ fn work(core: &Arc<Core>, job: &Job) -> Result<(Option<i64>, bool), Trouble> {
         };
         match r {
             // L'outil date peut-être : s'il en existe un plus récent, il a droit à un essai.
-            Err(Trouble::Stale(why)) if !again && links.other.get().is_none() => {
+            Err(Trouble::Stale(why)) if !again && links.fake().is_none() => {
                 again = true;
                 if !fresh && tools::ready(&links.tools(), true, &mut |_| true).is_ok_and(|(_, fresh)| fresh) {
                     continue;

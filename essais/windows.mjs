@@ -456,7 +456,33 @@ if (setup) {
   delete process.env.PLATINE_VERSIONS;
   github.close();
 
-  await test("un vrai lien YouTube, avec les vrais outils", async () => {
+  await test("un lien, avec les vrais outils, mais un site qui n'est pas YouTube", async () => {
+    const sound = readFileSync(join("coeur", "tests", "liens", "fragments.m4a"));
+    const site = createServer((r, a) => (a.writeHead(200, { "Content-Type": "audio/mp4", "Content-Length": sound.length }), a.end(r.method === "HEAD" ? undefined : sound)));
+    await new Promise((r) => site.listen(0, "127.0.0.1", r));
+    process.env.PLATINE_LIENS = `http://127.0.0.1:${site.address().port}/watch?v=`;
+    await start();
+    const id = await core("link_add", { url: "https://youtu.be/essai_essai" });
+    let job;
+    await until("la fin", async () => {
+      job = (await core("links")).jobs.find((j) => j.id === id);
+      return ["done", "failed"].includes(job.step) || JSON.stringify(job);
+    }, 240000);
+    if (job.step !== "done") throw new Error(job.error);
+    const t = (await core("library")).tracks.find((t) => t.id === job.track);
+    if (t?.kind !== "mp3" || Math.abs(t.duration - 3) > 0.2) throw new Error(JSON.stringify(t ?? job));
+    // Il se joue, comme les autres.
+    await page.click('.toast >> role=button[name="Écouter"]');
+    await until("la lecture", playing);
+    delete process.env.PLATINE_LIENS;
+    child.kill();
+    await until("fermé", async () => ended !== null);
+    await wait(1500);
+    site.close();
+    ended = null;
+    return `${t.title}, ${t.duration.toFixed(1)} s, ${Math.round(t.size / 1000)} Ko`;
+  });
+  await test("un vrai lien YouTube", async () => {
     await start();
     // « Big Buck Bunny », un film libre de la fondation Blender (licence CC BY).
     const id = await core("link_add", { url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ" });

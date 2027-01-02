@@ -113,8 +113,8 @@ impl Core {
     pub fn is_adding(&self) -> bool {
         link::is_busy(self)
     }
-    /// Pour les essais : un autre outil pour lire les liens, et une autre adresse que YouTube.
-    pub fn use_link_tool(&self, tool: &Path, url: &str) {
+    /// Pour les essais : une autre adresse que YouTube, et parfois un autre outil pour lire les liens.
+    pub fn use_link_site(&self, tool: Option<&Path>, url: &str) {
         self.links.use_other(tool, url);
     }
     /// L'appli de l'iPhone, téléchargée dans ce dossier.

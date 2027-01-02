@@ -185,9 +185,13 @@ pub fn run() {
             #[cfg(not(windows))]
             let (library, brake): (_, coeur::Brake) = (Core::open(&dir), Box::new(|| None));
             if let Ok(core) = &library {
-                // Les essais ont un faux hébergeur, sur ce PC même. Nulle part ailleurs.
-                if let Some(host) = std::env::var("PLATINE_HEBERGEUR").ok().filter(|h| h.starts_with("http://127.0.0.1:")) {
+                // Les essais ont un faux hébergeur et un faux YouTube, sur ce PC même. Nulle part ailleurs.
+                let here = |name| std::env::var(name).ok().filter(|h: &String| h.starts_with("http://127.0.0.1:"));
+                if let Some(host) = here("PLATINE_HEBERGEUR") {
                     core.use_host(&host, 9_800_000_000);
+                }
+                if let Some(site) = here("PLATINE_LIENS") {
+                    core.use_link_site(None, &site);
                 }
                 let _ = core.resume_phones();
                 core.resume_web(brake);

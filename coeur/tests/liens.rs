@@ -27,7 +27,7 @@ impl Pc {
         let tmp = tempfile::tempdir().unwrap();
         fs::create_dir(tmp.path().join("Ma musique")).unwrap();
         let core = Core::open(&tmp.path().join("données")).unwrap();
-        core.use_link_tool(&tool(), "http://x/watch?v=");
+        core.use_link_site(Some(&tool()), "http://x/watch?v=");
         Self { core, tmp }
     }
     fn music(&self) -> PathBuf {
