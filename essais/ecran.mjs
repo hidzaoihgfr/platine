@@ -570,7 +570,7 @@ const sign = (key, ...parts) => createHmac("sha256", key).update(parts.join("\n"
 async function ask(method, path, body = "") {
   const t = String(Math.floor(Date.now() / 1000));
   const s = sign(phone.key, method, path, t, createHash("sha256").update(body).digest("hex")).toString("hex");
-  const r = await fetch(`${phone.base}${path}?a=${phone.id}&t=${t}&s=${s}`, { method, ...(body && { body }) });
+  const r = await fetch(`${phone.base}${path}?a=${phone.id}&t=${t}&s=${s}`, { method, headers: { Platine: version }, ...(body && { body }) });
   return { status: r.status, body: await r.json().catch(() => null) };
 }
 
@@ -625,7 +625,8 @@ await test("une nouvelle version s'annonce, et s'installe quand on veut", async 
   await nav("Réglages");
   await box.locator(`text=Platine ${version} est à jour.`).waitFor();
   same(await box.locator("li").allTextContents(), ["Une chose"]);
-  same(await page.locator("text=Mettre à jour iPhone").count(), 0);
+  const update = page.getByRole("button", { name: "Mettre à jour iPhone de Nora" });
+  await until("l'iPhone a dit sa version : rien à faire", async () => (await update.count()) === 0);
   Object.assign(news, { version: "99.0.0", notes: ["Les liens `YouTube`", "Suis [ces étapes](https://exemple.fr/)"] });
   await box.getByRole("button", { name: "Vérifier" }).click();
   await box.locator("text=Platine 99.0.0 est prêt.").waitFor();
@@ -635,7 +636,7 @@ await test("une nouvelle version s'annonce, et s'installe quand on veut", async 
   await until("le réglage est retenu", async () => (await (await fetch(`http://127.0.0.1:${PORT}/commande/update`, { method: "POST", body: "{}" })).json()).ok.auto === false);
   await box.locator("text=Mettre à jour Platine tout seul").click();
   // L'iPhone, lui, a besoin d'un coup de main.
-  await page.click('role=button[name="Mettre à jour iPhone de Nora"]');
+  await update.click();
   await page.waitForSelector("text=« Platine-99.0.0.ipa » est dans tes téléchargements.");
   // Ailleurs dans Platine, un message suffit. Et il ne revient pas sans cesse.
   await call("set_note", { key: "version", value: "0.0.1" });

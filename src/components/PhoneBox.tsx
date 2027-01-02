@@ -131,10 +131,10 @@ export function DevicesBox({ phones, act }: { phones: Phones; act: Act }) {
             </span>
             <span className="names">
               <span className="title">{d.name}</span>
-              <span className="by">{d.old ? `Platine ${phones.app} l’attend` : phones.now - d.seen < 90_000 ? "Connecté maintenant" : `Vu ${ago(d.seen, phones.now)}`}</span>
+              <span className="by">{phones.now - d.seen < 90_000 ? "Connecté maintenant" : `Vu ${ago(d.seen, phones.now)}`}</span>
             </span>
             {d.old && (
-              <button type="button" className="link strong" aria-label={`Mettre à jour ${d.name}`} disabled={busy} onClick={() => void fetchApp()}>
+              <button type="button" className="link strong" aria-label={`Mettre à jour ${d.name}`} title={`Platine ${phones.app} l’attend`} disabled={busy} onClick={() => void fetchApp()}>
                 {busy ? "Un instant…" : "Mettre à jour"}
               </button>
             )}
