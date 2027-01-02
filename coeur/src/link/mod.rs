@@ -19,7 +19,7 @@ use lofty::{
     tag::{Accessor, ItemKey, Tag, TagType},
 };
 use parking_lot::Mutex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -254,11 +254,8 @@ fn finish(core: &Core, id: u64, r: Result<(Option<i64>, bool), Trouble>) {
 /// D'un lien à un morceau de la bibliothèque. Rend son numéro, et s'il y était déjà.
 fn work(core: &Arc<Core>, job: &Job) -> Result<(Option<i64>, bool), Trouble> {
     if let Target::Video(v) = &job.target {
-        if let Some(there) = kept(core).get(v).map(PathBuf::from).filter(|f| f.is_file()) {
-            // Le fichier est là, mais plus dans la bibliothèque : la personne a retiré ce dossier. Il revient alors dans un autre.
-            if let Some(t) = track_of(core, &there, Duration::from_secs(2)) {
-                return Ok((Some(t), true));
-            }
+        if let Some(t) = already(core, v) {
+            return Ok((Some(t), true));
         }
     }
     let links = &core.links;
@@ -284,7 +281,11 @@ fn work(core: &Arc<Core>, job: &Job) -> Result<(Option<i64>, bool), Trouble> {
         };
         let r = match &job.target {
             Target::List(list) => expand(core, job, &tools, list).map(|()| (None, false)),
-            Target::Video(video) => bring(core, job, &tools, video).map(|f| (track_of(core, &f, Duration::from_secs(60)), false)),
+            Target::Video(video) => bring(core, job, &tools, video).map(|f| {
+                let track = track_of(core, &f, Duration::from_secs(60));
+                let _ = keep(core, video, Kept { file: f.to_string_lossy().into_owned(), track });
+                (track, false)
+            }),
         };
         match r {
             // L'outil date peut-être : s'il en existe un plus récent, il a droit à un essai.
@@ -371,16 +372,39 @@ fn bring(core: &Arc<Core>, job: &Job, tools: &tools::Tools, video: &str) -> Resu
     let image = ["webp", "jpg", "jpeg", "png"].iter().find_map(|e| fs::read(room.join(format!("son.{e}"))).ok()).and_then(|b| pictures::square(&b));
     label(&mp3, &what, image, &format!("{WATCH}{video}"))?;
     let to = shelve(&mp3, &folder(core)?.join(SHELF), &what::file_name(&what))?;
-    let mut all = kept(core);
-    all.insert(video.into(), to.to_string_lossy().into_owned());
-    library::set_note(core, "links", &library::Note(json!(all)))?;
+    keep(core, video, Kept { file: to.to_string_lossy().into_owned(), track: None })?;
     scan::start(core);
     Ok(to)
 }
 
-/// Ce qui est déjà venu d'un lien, et où c'est rangé : le même lien ne fait pas deux morceaux.
-fn kept(core: &Core) -> HashMap<String, String> {
+/// Un son venu d'un lien : où il a été rangé, et son numéro dans la bibliothèque, qui le suit s'il est déplacé ou renommé.
+#[derive(Serialize, Deserialize)]
+struct Kept {
+    file: String,
+    track: Option<i64>,
+}
+
+/// Ceux qui sont déjà venus : le même lien, ou la même liste un mois plus tard, ne fait pas deux morceaux.
+fn kept(core: &Core) -> HashMap<String, Kept> {
     library::get_note(core, "links").ok().flatten().and_then(|n| serde_json::from_value(n.0).ok()).unwrap_or_default()
+}
+fn keep(core: &Core, video: &str, k: Kept) -> Res<()> {
+    let mut all = kept(core);
+    all.insert(video.into(), k);
+    library::set_note(core, "links", &library::Note(json!(all)))
+}
+/// Son morceau, s'il est encore dans la bibliothèque. Effacé, ou son dossier retiré de Platine : la personne a le droit de le redemander.
+fn already(core: &Core, video: &str) -> Option<i64> {
+    let k = kept(core).remove(video)?;
+    let file = PathBuf::from(&k.file);
+    // À sa place, et peut-être pas encore vu.
+    if file.is_file() {
+        if let Some(t) = track_of(core, &file, Duration::from_secs(2)) {
+            return Some(t);
+        }
+    }
+    let moved: String = core.db.lock().query_row("SELECT path FROM tracks WHERE id = ? AND absent = 0 AND refused IS NULL", [k.track?], |r| r.get(0)).ok()?;
+    Path::new(&moved).is_file().then_some(k.track?)
 }
 
 /// Le titre, l'artiste et la pochette, dans le fichier même : il les garde partout où il ira.

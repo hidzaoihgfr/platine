@@ -168,6 +168,31 @@ fn one_link_goes_first() {
     assert!(!pc.music().join("YouTube").exists());
 }
 
+/// Rangé ailleurs, et renommé : la même liste, redonnée plus tard, le reconnaît et ne le reprend pas.
+#[test]
+fn follows_a_moved_file() {
+    let pc = Pc::new().with_folder();
+    let list = json!({ "url": "https://www.youtube.com/playlist?list=PLessai_essai" });
+    let run = |n: usize| {
+        pc.call("link_add", list.clone());
+        pc.until("les trois", || pc.jobs().len() == n && !pc.core.is_adding());
+        pc.jobs()[n - 3..].to_vec()
+    };
+    let first = run(3);
+    let (old, new) = (pc.music().join("YouTube/Solane - Mars en été.mp3"), pc.music().join("Solane"));
+    fs::create_dir(&new).unwrap();
+    fs::rename(&old, new.join("01 Mars.mp3")).unwrap();
+    pc.call("rescan", json!({}));
+    pc.until("la lecture du dossier", || pc.call("scan_status", json!({}))["running"] == false);
+    let again = run(6);
+    assert_eq!([&again[0]["known"], &again[1]["known"]], [&json!(true), &json!(true)]);
+    assert_eq!([&again[0]["track"], &again[1]["track"]], [&first[0]["track"], &first[1]["track"]]);
+    assert!(!old.exists() && fs::read_dir(pc.music().join("YouTube")).unwrap().count() == 1, "rien n'est revenu en double");
+    // Effacé pour de bon : là, il revient.
+    fs::remove_file(new.join("01 Mars.mp3")).unwrap();
+    assert_eq!((&run(9)[0]["known"], old.exists()), (&json!(false), true));
+}
+
 /// Le dossier d'avant n'est plus dans Platine : son fichier est encore sur le disque, mais le morceau n'est plus là. Il revient.
 #[test]
 fn a_folder_that_was_removed() {
