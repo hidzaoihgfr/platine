@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { call, message, write, written } from "./ipc";
 import { build, type AlbumSort, type Index, type TrackSort } from "./library";
-import type { Aside, Folder, Library, News, Playlist, Route, ScanStatus } from "./types";
+import type { Aside, Folder, Library, Links, News, Playlist, Route, ScanStatus } from "./types";
 
 export interface MenuItem {
   label: string;
@@ -21,7 +21,8 @@ export interface MenuState {
   items: MenuItem[];
 }
 export type Ask =
-  | { kind: "name"; title: string; value: string; confirm: string; done: (name: string) => Promise<void> }
+  /** Un nom de playlist, ou un lien. `notes` : ce qu'il faut savoir avant de valider. */
+  | { kind: "name"; title: string; value: string; confirm: string; label?: string; placeholder?: string; long?: number; notes?: string[]; done: (name: string) => Promise<void> }
   | { kind: "sure"; title: string; text: string; confirm: string; done: () => Promise<void> };
 export interface Toast {
   id: number;
@@ -44,6 +45,7 @@ interface App {
   favorites: Map<number, number>;
   scan: ScanStatus | null;
   news: News | null;
+  links: Links | null;
   /** Le chemin parcouru ; la page affichée est la dernière. */
   routes: Route[];
   query: string;
@@ -69,6 +71,7 @@ export const useApp = create<App>(() => ({
   favorites: new Map(),
   scan: null,
   news: null,
+  links: null,
   routes: [{ page: "library" }],
   query: "",
   searching: 0,

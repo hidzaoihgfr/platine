@@ -1,14 +1,16 @@
-import { ArrowDownUp, FolderPlus, Music, Pause, Play, Search, Shuffle, X } from "lucide-react";
+import { ArrowDownUp, FolderPlus, Link2, Music, Pause, Play, Search, Shuffle, X } from "lucide-react";
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlbumCard, ArtistCard } from "../components/Cards";
+import { LinkBar, LinkOffer } from "../components/LinkBar";
 import { ScanBar } from "../components/ScanBar";
 import { TrackList, type Row } from "../components/TrackList";
 import { Button, Cover, Glow, Page } from "../components/ui";
 import { count } from "../lib/format";
-import { call } from "../lib/ipc";
+import { call, message } from "../lib/ipc";
 import { artistName, search, sortAlbums, sortTracks, type AlbumSort, type TrackSort } from "../lib/library";
+import { addLink, askLink, isLink, linkNotes } from "../lib/links";
 import { playList, toggle, useCurrent, usePlayer } from "../lib/player";
-import { addFolder, go, openMenu, pickFolder, useApp, type Tab } from "../lib/store";
+import { addFolder, go, openMenu, pickFolder, toast, useApp, type Tab } from "../lib/store";
 import type { Track } from "../lib/types";
 
 const TABS: [Tab, string][] = [
@@ -25,7 +27,7 @@ export const listRows = (tracks: Track[]): Row[] => tracks.map((t) => ({ key: t.
 let answered = 0;
 
 export function LibraryPage() {
-  const { ready, index, folders, query, searching, tab, albumSort, trackSort } = useApp();
+  const { ready, index, folders, query, searching, tab, albumSort, trackSort, links } = useApp();
   const typed = useDeferredValue(query).trim();
   const field = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
@@ -40,12 +42,20 @@ export function LibraryPage() {
   const real = tab === "albums" && !index.albums.length ? "tracks" : tab;
   const sorts = real === "albums" ? ALBUM_SORTS : TRACK_SORTS;
   const sort = real === "albums" ? albumSort : trackSort;
+  const take = () =>
+    void addLink(typed).then(
+      () => useApp.setState({ query: "" }),
+      (e) => toast(message(e), { bad: true }),
+    );
 
   return (
     <Page>
       <div className="inner">
         <header className="page-head">
           <h1>Bibliothèque</h1>
+          <Button icon={Link2} className="add" onClick={() => void askLink()}>
+            Ajouter un lien
+          </Button>
           <label className="glass search">
             <Search size={18} aria-hidden />
             <input ref={field} type="search" aria-label="Rechercher dans ma musique" placeholder="Titre, album ou artiste" value={query} onChange={(e) => useApp.setState({ query: e.target.value })} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), query ? useApp.setState({ query: "" }) : e.currentTarget.blur())} spellCheck={false} />
@@ -57,7 +67,10 @@ export function LibraryPage() {
           </label>
         </header>
         <ScanBar />
-        {typed ? (
+        <LinkBar />
+        {isLink(typed) ? (
+          <LinkOffer add={take} notes={linkNotes(links)} />
+        ) : typed ? (
           <Results query={typed} />
         ) : !index.byId.size ? (
           <NoMusic />

@@ -65,7 +65,7 @@ await new Promise((r) => github.listen(0, "127.0.0.1", r));
 
 let bench;
 async function startBench() {
-  bench = spawn(exe("banc"), [String(PORT), join(home, "donnees"), process.env.ECRAN ?? "dist", music], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, HEBERGEUR: HOST, NOUVELLES: `http://127.0.0.1:${github.address().port}/latest` } });
+  bench = spawn(exe("banc"), [String(PORT), join(home, "donnees"), process.env.ECRAN ?? "dist", music], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, HEBERGEUR: HOST, NOUVELLES: `http://127.0.0.1:${github.address().port}/latest`, LECTEUR: exe("faux_lecteur") } });
   await new Promise((r) => bench.stdout.once("data", r));
 }
 await startBench();
@@ -521,6 +521,44 @@ await test("une longue liste reste entière quand on y revient", async () => {
   await page.click('role=tab[name="Artistes"]');
   await page.click('[aria-label^="Artiste Zoé"]');
   same((await bottom()).length >= 5, true, "la page de l'artiste :");
+});
+
+await test("un lien YouTube devient un morceau", async () => {
+  await nav("Bibliothèque");
+  await page.click('role=tab[name="Titres"]');
+  await page.click('role=button[name="Ajouter un lien"]');
+  const field = page.getByRole("textbox", { name: "Lien" });
+  await page.waitForSelector("text=le convertit en MP3 et le range dans «");
+  await field.fill("https://exemple.fr/video");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("[role=dialog] >> text=Ce n'est pas le lien d'une vidéo YouTube.");
+  await page.screenshot({ path: join(results, "lien-demande.png") });
+  await field.fill("https://youtu.be/lent0000001?si=x");
+  await page.click('[role=dialog] >> role=button[name="Ajouter"]');
+  const bar = page.locator('[aria-label="Sons ajoutés"]');
+  await bar.locator("text=/téléchargement [1-9]/").waitFor();
+  await bar.locator("text=Neige d'avril: la suite?").waitFor();
+  // Collé n'importe où, un lien demande tout de suite à être ajouté.
+  await page.evaluate(() => { const d = new DataTransfer(); d.setData("text", "https://www.youtube.com/playlist?list=PLessai_essai"); document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); });
+  same(await field.inputValue(), "https://www.youtube.com/playlist?list=PLessai_essai");
+  await page.click('[role=dialog] >> role=button[name="Ajouter"]');
+  await bar.locator("text=puis 1 autre").waitFor();
+  await page.screenshot({ path: join(results, "lien-arrive.png") });
+  // Arrêter celui-ci laisse passer la liste, dont une vidéo est privée.
+  await bar.getByRole("button", { name: "Arrêter" }).click();
+  await toast("« Mars en été » est dans ta bibliothèque");
+  await toast("Cette vidéo est privée.");
+  await until("plus rien n'arrive", async () => (await bar.count()) === 0);
+  same((await listed()).slice(0, 2).sort(), ["Mars en été", "Piscine vide"], "les derniers arrivés :");
+  // Dans la recherche aussi, et le même lien ne fait pas deux morceaux.
+  await page.keyboard.press("Control+f");
+  await page.keyboard.type("youtu.be/liste000002");
+  await page.click('.page >> role=button[name="Ajouter"]');
+  await toast("« Piscine vide » est déjà dans ta bibliothèque");
+  await page.click('.toast >> role=button[name="Écouter"]');
+  await until("il se joue", async () => (await title()) === "Piscine vide" && (await playing()));
+  await page.keyboard.press("Escape");
+  await page.click('.buttons >> role=button[name="Pause"]');
 });
 
 part = "iPhone et web";

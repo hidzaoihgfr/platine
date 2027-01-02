@@ -1,5 +1,17 @@
 import SwiftUI
 
+/// La signature d'Apple sous cette appli. Elle ne change que si l'appli est réinstallée : la lire une fois suffit.
+enum Signature {
+    static let until: Date? = {
+        #if DEBUG
+        if CommandLine.arguments.contains("--expire") { return Date().addingTimeInterval(30 * 3600) }
+        #endif
+        return Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision").flatMap { try? Data(contentsOf: $0) }.flatMap(expiry)
+    }()
+    /// Moins de deux jours : si l'outil du PC ne s'en est pas encore occupé, il faut l'y aider.
+    static var isShort: Bool { until.map { $0.timeIntervalSinceNow < 48 * 3600 } ?? false }
+}
+
 /// L'onglet « Connexion » : où en est le lien avec le PC.
 struct PcScreen: View {
     @EnvironmentObject private var link: Link
@@ -44,19 +56,12 @@ struct PcScreen: View {
 
             if let next = store.next {
                 // Apple ne laisse pas une appli installée ainsi se remplacer toute seule.
-                HStack(alignment: .top, spacing: 14) {
-                    Image(systemName: "arrow.down.circle").font(.title2.weight(.medium)).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Platine \(next) est prêt").font(.callout.weight(.semibold))
-                        Text("Sur ton PC, ouvre Platine puis Réglages, et touche « Mettre à jour » à côté du nom de cet iPhone.").font(.subheadline).foregroundStyle(Color.soft)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(16)
-                .glass(24)
-                .padding(.top, 14)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("nouvelle version")
+                word("arrow.down.circle", "Platine \(next) est prêt", "Sur ton PC, ouvre Platine puis Réglages, et clique sur « Mettre à jour » à côté du nom de cet iPhone.")
+                    .accessibilityIdentifier("nouvelle version")
+            }
+            if let until = Signature.until, Signature.isShort {
+                word("clock.badge.exclamationmark", "À renouveler avant \(deadline(until))", "Apple demande de signer à nouveau les applis gratuites tous les sept jours. Ouvre Sideloadly sur ton PC, avec l’iPhone à côté : il s’en charge. Ta musique reste.")
+                    .accessibilityIdentifier("signature")
             }
 
             VStack(spacing: 0) {
@@ -67,6 +72,10 @@ struct PcScreen: View {
                 fact("Hors de chez toi", link.pass == nil ? "pas encore en ligne" : "\(count(store.index.byId.values.filter { $0.web != nil }.count, "titre")) en ligne")
                 Divider().overlay(.white.opacity(0.06))
                 fact("Platine", Link.version)
+                if let until = Signature.until {
+                    Divider().overlay(.white.opacity(0.06))
+                    fact("Signée par Apple", "jusqu’à \(deadline(until))")
+                }
             }
             .padding(.horizontal, 16).padding(.vertical, 4)
             .glass(24)
@@ -90,6 +99,22 @@ struct PcScreen: View {
         case .away: return link.source == .web ? "Depuis le web" : "Il ne répond pas"
         case .stranger: return "Il ne connaît plus cet iPhone"
         }
+    }
+
+    /// Quelque chose à faire, et comment.
+    private func word(_ icon: String, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: icon).font(.title2.weight(.medium)).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.callout.weight(.semibold))
+                Text(text).font(.subheadline).foregroundStyle(Color.soft)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .glass(24)
+        .padding(.top, 14)
+        .accessibilityElement(children: .combine)
     }
 
     private func fact(_ name: String, _ value: String) -> some View {

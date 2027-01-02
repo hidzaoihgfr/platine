@@ -228,11 +228,16 @@ final class ParcoursTests: XCTestCase {
 
         // Fermée puis rouverte, l'appli se retrouve comme on l'a laissée.
         app.terminate()
-        app.launchArguments = []
+        app.launchArguments = ["--expire"]
         app.launch()
         see(album)
         XCTAssertTrue(any("petit lecteur").waitForExistence(timeout: 10))
         XCTAssertFalse(isPlaying, "la musique ne démarre pas toute seule")
+        // Et si Apple s'apprête à l'arrêter, elle le dit.
+        tap("Connexion")
+        see(any("signature"))
+        usleep(600_000)
+        photo("16-signature")
     }
 
     /// Le faux GitHub annonce ce numéro.

@@ -136,8 +136,14 @@ function Dialog(ask: Ask) {
         {ask.kind === "sure" ? (
           <p className="muted">{ask.text}</p>
         ) : (
-          <input autoFocus aria-label="Nom" maxLength={100} placeholder="Nom de la playlist" value={name} onChange={(e) => (setName(e.target.value), setError(""))} onFocus={(e) => e.target.select()} />
+          <input autoFocus aria-label={ask.label ?? "Nom"} maxLength={ask.long ?? 100} placeholder={ask.placeholder ?? "Nom de la playlist"} spellCheck={false} value={name} onChange={(e) => (setName(e.target.value), setError(""))} onFocus={(e) => e.target.select()} />
         )}
+        {ask.kind === "name" &&
+          ask.notes?.map((n) => (
+            <p key={n} className="faint">
+              {n}
+            </p>
+          ))}
         {error && (
           <p className="bad" role="alert">
             {error}

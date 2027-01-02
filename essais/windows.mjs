@@ -455,6 +455,35 @@ if (setup) {
   });
   delete process.env.PLATINE_VERSIONS;
   github.close();
+
+  await test("un vrai lien YouTube, avec les vrais outils", async () => {
+    await start();
+    // « Big Buck Bunny », un film libre de la fondation Blender (licence CC BY).
+    const id = await core("link_add", { url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ" });
+    await page.click('nav >> role=button[name="Bibliothèque"]');
+    const seen = new Set();
+    let job, shown = false;
+    await until("la fin", async () => {
+      job = (await core("links")).jobs.find((j) => j.id === id);
+      seen.add(job.step);
+      if (!shown && job.step === "tools" && job.part > 0.3) (shown = true), photo("lien");
+      return ["done", "failed"].includes(job.step) || JSON.stringify(job);
+    }, 300000);
+    if (!(await core("links")).tools) throw new Error("les outils ne sont pas arrivés : " + job.error);
+    if (job.step === "failed") {
+      // YouTube se méfie des machines de GitHub : ce refus-là n'apprend rien. Un autre, si.
+      if (!job.error.includes("se méfie")) throw new Error(job.error);
+      return `les outils marchent, mais YouTube refuse cette machine (${[...seen].join(", ")})`;
+    }
+    const t = (await core("library")).tracks.find((t) => t.id === job.track);
+    if (!t || t.kind !== "mp3" || t.duration < 600) throw new Error(JSON.stringify(t ?? job));
+    await wait(1500);
+    photo("lien-fini");
+    return `${t.title} | ${t.artist} | ${Math.round(t.duration)} s | ${Math.round(t.size / 1e6)} Mo | pochette ${!!t.picture} (${[...seen].join(", ")})`;
+  });
+  child.kill();
+  await wait(1500);
+  ended = null;
 }
 
 if (setup) await test("la mise à jour depuis la toute première version", async () => {

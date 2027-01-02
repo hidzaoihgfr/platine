@@ -9,6 +9,7 @@ import { QueuePanel } from "./components/QueuePanel";
 import { Sidebar, TitleBar } from "./components/Shell";
 import { isTauri, message } from "./lib/ipc";
 import { artistName } from "./lib/library";
+import { askLink, followLinks, isLink } from "./lib/links";
 import { followNews } from "./lib/news";
 import { next, position, previous, restore, seek, setVolume, toggle, useCurrent, usePlayer } from "./lib/player";
 import { addFolder, back, go, here, load, rescan, restoreHabits, routeKey, toast, useApp, useNarrow, visit, watch } from "./lib/store";
@@ -46,6 +47,7 @@ async function open() {
     await restore();
     watch();
     followNews().catch(() => {});
+    void followLinks();
     if (useApp.getState().folders.length) await rescan();
   } catch (e) {
     useApp.setState({ ready: true });
@@ -57,6 +59,7 @@ async function open() {
 const BROWSER = ["F3", "F5", "F7"];
 const BROWSER_CTRL = ["g", "j", "p", "r", "s", "u"];
 
+const does = (e: Event, f: () => void) => (e.preventDefault(), f());
 const typing = (e: Event) => (e.target as HTMLElement).closest?.("input, textarea, [contenteditable]");
 
 function useKeys() {
@@ -66,29 +69,35 @@ function useKeys() {
       const ctrl = e.ctrlKey || e.metaKey;
       if (BROWSER.includes(e.key) || (ctrl && !e.altKey && BROWSER_CTRL.includes(e.key.toLowerCase()))) return e.preventDefault();
       if (e.defaultPrevented || ask || menu) return;
-      const does = (f: () => void) => (e.preventDefault(), f());
+      const on = (f: () => void) => does(e, f);
       if (ctrl && !e.altKey && e.key.toLowerCase() === "f")
-        return does(() => {
+        return on(() => {
           if (here(useApp.getState()).page !== "library") go({ page: "library" });
           useApp.setState((s) => ({ searching: s.searching + 1 }));
         });
-      if (e.altKey && e.key === "ArrowLeft") return does(back);
+      if (e.altKey && e.key === "ArrowLeft") return on(back);
       if (e.key === "Escape") return useApp.setState({ queueOver: false });
       if (typing(e)) return;
       // Espace commande toujours la musique, même si le dernier bouton cliqué a encore la main.
-      if (e.code === "Space" && !ctrl && !e.altKey) return does(() => !e.repeat && toggle());
-      if (ctrl && e.key === "ArrowRight") return does(next);
-      if (ctrl && e.key === "ArrowLeft") return does(previous);
-      if (e.shiftKey && e.key === "ArrowRight") return does(() => seek(position() + 10));
-      if (e.shiftKey && e.key === "ArrowLeft") return does(() => seek(position() - 10));
-      if (ctrl && e.key === "ArrowUp") return does(() => setVolume(usePlayer.getState().volume + 0.05));
-      if (ctrl && e.key === "ArrowDown") return does(() => setVolume(usePlayer.getState().volume - 0.05));
+      if (e.code === "Space" && !ctrl && !e.altKey) return on(() => !e.repeat && toggle());
+      if (ctrl && e.key === "ArrowRight") return on(next);
+      if (ctrl && e.key === "ArrowLeft") return on(previous);
+      if (e.shiftKey && e.key === "ArrowRight") return on(() => seek(position() + 10));
+      if (e.shiftKey && e.key === "ArrowLeft") return on(() => seek(position() - 10));
+      if (ctrl && e.key === "ArrowUp") return on(() => setVolume(usePlayer.getState().volume + 0.05));
+      if (ctrl && e.key === "ArrowDown") return on(() => setVolume(usePlayer.getState().volume - 0.05));
     };
     const noSpaceClick = (e: KeyboardEvent) => {
       const { ask, menu } = useApp.getState();
       if (e.code === "Space" && !typing(e) && !ask && !menu) e.preventDefault();
     };
     // Le bouton « précédent » de la souris.
+    /** Un lien copié dans le navigateur, collé n'importe où dans Platine. */
+    const onPaste = (e: ClipboardEvent) => {
+      const text = e.clipboardData?.getData("text") ?? "";
+      const { ask, folders } = useApp.getState();
+      if (!typing(e) && !ask && folders.length && isLink(text)) does(e, () => void askLink(text.trim()));
+    };
     const onMouse = (e: MouseEvent) => {
       if (e.button !== 3) return;
       e.preventDefault();
@@ -98,11 +107,13 @@ function useKeys() {
     addEventListener("keydown", onKey);
     addEventListener("keyup", noSpaceClick, true);
     addEventListener("mouseup", onMouse);
+    addEventListener("paste", onPaste);
     addEventListener("focus", visit);
     return () => {
       removeEventListener("keydown", onKey);
       removeEventListener("keyup", noSpaceClick, true);
       removeEventListener("mouseup", onMouse);
+      removeEventListener("paste", onPaste);
       removeEventListener("focus", visit);
     };
   }, []);

@@ -1,13 +1,15 @@
 //! Les nouvelles versions de Platine, publiées sur la page du projet. Le PC prend la sienne tout seul. L'iPhone ne peut qu'être prévenu :
 //! Apple n'y laisse entrer une appli que signée au nom de la personne, depuis un ordinateur.
-use crate::{error::Res, library, proof, web, Core, Error};
+use crate::{
+    error::Res,
+    github::{self, Missed, Piece},
+    library, Core, Error,
+};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, File},
-    io::{self, Read},
+    fs,
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
     time::{Duration, Instant},
@@ -25,13 +27,6 @@ const SOONER: Duration = Duration::from_secs(20 * 60);
 const SETTLE: Duration = Duration::from_secs(20);
 const AWAY: &str = "La page de Platine ne répond pas. Ce PC est-il relié à internet ?";
 
-#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
-struct Piece {
-    url: String,
-    size: u64,
-    /// L'empreinte que GitHub a calculée en recevant le fichier.
-    digest: String,
-}
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 struct Release {
     version: String,
@@ -71,41 +66,17 @@ pub fn newer(a: &str, b: &str) -> bool {
 
 /// Ce que dit la page : le numéro, les nouveautés, et les deux fichiers.
 fn read(v: &Value, files: &str) -> Option<Release> {
-    let piece = |name: &str| {
-        let a = v["assets"].as_array()?.iter().find(|a| a["name"] == name)?;
-        let url = a["browser_download_url"].as_str().filter(|u| u.starts_with(files))?;
-        let digest = a["digest"].as_str()?.strip_prefix("sha256:").filter(|d| d.len() == 64)?;
-        Some(Piece { url: url.into(), size: a["size"].as_u64()?, digest: digest.to_lowercase() })
-    };
     let notes = v["body"].as_str().unwrap_or_default().lines().filter_map(|l| l.trim().strip_prefix("- ")).map(Into::into).collect();
-    Some(Release { version: v["tag_name"].as_str()?.trim_start_matches('v').into(), notes, setup: piece(SETUP), phone: piece(PHONE) })
+    Some(Release { version: v["tag_name"].as_str()?.trim_start_matches('v').into(), notes, setup: github::piece(v, SETUP, files), phone: github::piece(v, PHONE, files) })
 }
 
-fn is_good(file: &Path, p: &Piece) -> bool {
-    let sum = || {
-        let (mut f, mut h) = (File::open(file)?, Sha256::new());
-        io::copy(&mut f, &mut h)?;
-        io::Result::Ok(proof::hex(&h.finalize()))
-    };
-    file.metadata().is_ok_and(|m| m.len() == p.size) && sum().is_ok_and(|s| s == p.digest)
-}
-
-/// Télécharge à côté, vérifie, puis donne son nom au fichier : il n'existe jamais à moitié, ni abîmé.
-fn fetch(p: &Piece, to: &Path) -> Res<()> {
-    if is_good(to, p) {
-        return Ok(());
-    }
-    if let Some(dir) = to.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let part = to.with_extension("part");
-    let mut body = web::agent(&p.url).get(&p.url).call().map_err(|_| AWAY)?.into_reader().take(p.size + 1);
-    let arrived = io::copy(&mut body, &mut File::create(&part)?);
-    if arrived.is_err() || !is_good(&part, p) {
-        let _ = fs::remove_file(&part);
-        return Err(if arrived.is_err() { AWAY.into() } else { "La nouvelle version est arrivée abîmée. Platine réessaiera.".into() });
-    }
-    Ok(fs::rename(part, to)?)
+/// Une phrase à montrer.
+fn phrase(m: Missed) -> Error {
+    Error(match m {
+        Missed::Away | Missed::Stopped => AWAY.into(),
+        Missed::Spoiled => "La nouvelle version est arrivée abîmée. Platine réessaiera.".into(),
+        Missed::Disk => "Il n'y a pas assez de place sur ce PC pour la nouvelle version.".into(),
+    })
 }
 
 impl News {
@@ -148,7 +119,7 @@ fn look_now(core: &Core) -> Res<()> {
     let n = &core.news;
     let (mine, dir) = n.here.get().ok_or("Platine ne connaît pas son propre numéro.")?;
     let page = n.page.get().map_or(PAGE, String::as_str);
-    let answer: Value = web::agent(page).get(page).set("Accept", "application/vnd.github+json").call().map_err(|_| AWAY)?.into_json().map_err(|_| AWAY)?;
+    let answer = github::latest(page).map_err(phrase)?;
     // Dans les essais, les fichiers viennent du même endroit que la page.
     let files = n.page.get().map_or(FILES.to_string(), |p| p.split_inclusive('/').take(3).collect());
     let last = read(&answer, &files).ok_or("La page de Platine a répondu quelque chose d'inattendu.")?;
@@ -165,7 +136,7 @@ fn look_now(core: &Core) -> Res<()> {
         return Ok(());
     };
     let to = setup_file(dir, &last.version);
-    fetch(&setup, &to)?;
+    github::fetch(&setup, &to, &mut |_| true).map_err(phrase)?;
     // Une version passée à côté de laquelle on est passé ne sert plus non plus.
     for f in fs::read_dir(dir)?.flatten().map(|e| e.path()).filter(|f| *f != to) {
         let _ = fs::remove_file(f);
@@ -190,7 +161,7 @@ pub fn follow(core: &Arc<Core>, mine: &str, dir: &Path, page: Option<String>) {
     }
     // Ce que la page avait dit la dernière fois, sans attendre qu'elle réponde.
     if let Some(last) = library::get_note(core, "news").ok().flatten().and_then(|n| serde_json::from_value::<Release>(n.0).ok()) {
-        let file = Some(setup_file(&dir, &last.version)).filter(|f| newer(&last.version, mine) && last.setup.as_ref().is_some_and(|p| is_good(f, p)));
+        let file = Some(setup_file(&dir, &last.version)).filter(|f| newer(&last.version, mine) && last.setup.as_ref().is_some_and(|p| github::is_good(f, p)));
         let mut s = core.news.state.lock();
         (s.last, s.file) = (Some(last), file);
     }
@@ -216,7 +187,7 @@ pub fn ready(core: &Core) -> Option<(String, PathBuf)> {
         let s = core.news.state.lock();
         (s.file.clone()?, s.last.clone()?)
     };
-    last.setup.filter(|p| is_good(&file, p)).map(|_| (last.version, file))
+    last.setup.filter(|p| github::is_good(&file, p)).map(|_| (last.version, file))
 }
 
 /// Range l'appli de l'iPhone dans ce dossier, prête à y être installée. Un fichier du même nom n'est remplacé que s'il est différent.
@@ -228,7 +199,7 @@ pub fn phone_app(core: &Core, dir: &Path) -> Res<PathBuf> {
     let last = core.news.state.lock().last.clone();
     let (version, piece) = last.and_then(|r| Some((r.version, r.phone?))).ok_or(Error("La page de Platine n'a pas encore l'appli de l'iPhone. Réessaie plus tard.".into()))?;
     let to = dir.join(format!("Platine-{version}.ipa"));
-    fetch(&piece, &to)?;
+    github::fetch(&piece, &to, &mut |_| true).map_err(phrase)?;
     Ok(to)
 }
 

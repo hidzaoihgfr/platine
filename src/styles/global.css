@@ -556,6 +556,9 @@ button:disabled {
   padding-left: 6px;
   font-size: 30px;
 }
+.page-head .add {
+  margin-left: auto;
+}
 .search {
   flex: 0 1 420px;
   display: flex;
@@ -1415,6 +1418,12 @@ button:disabled {
   padding: 13px 18px;
   border-radius: 18px;
   font-weight: 540;
+}
+.scanbar.link .names {
+  flex: 0 1 300px;
+}
+.scanbar.link .by {
+  font-variant-numeric: tabular-nums;
 }
 .track-line {
   flex: 1 1 160px;

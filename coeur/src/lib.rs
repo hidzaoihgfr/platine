@@ -2,7 +2,9 @@
 //! L'application Windows s'en sert, les essais aussi, et l'iPhone à travers le réseau de la maison.
 mod db;
 mod error;
+mod github;
 mod library;
+mod link;
 mod media;
 mod names;
 mod news;
@@ -35,6 +37,7 @@ pub struct Core {
     phones: phone::Phones,
     web: web::Web,
     news: news::News,
+    links: link::Links,
     vault: Box<dyn Vault>,
 }
 
@@ -74,7 +77,7 @@ impl Core {
         let db = db::open(&file)?;
         std::thread::spawn(move || drop(db::keep_copy(&file)));
         let phones = phone::Phones::load(&db)?;
-        let core = Arc::new(Self { db: Mutex::new(db), pictures: pictures::Pictures::new(dir.join("pochettes"))?, scan: Default::default(), phones, web: Default::default(), news: Default::default(), vault });
+        let core = Arc::new(Self { db: Mutex::new(db), pictures: pictures::Pictures::new(dir.join("pochettes"))?, scan: Default::default(), phones, web: Default::default(), news: Default::default(), links: link::Links::new(dir), vault });
         web::load(&core)?;
         Ok(core)
     }
@@ -108,7 +111,11 @@ impl Core {
     }
     /// Vrai si un son est en train d'arriver depuis un lien : ce n'est pas le moment de se relancer.
     pub fn is_adding(&self) -> bool {
-        false
+        link::is_busy(self)
+    }
+    /// Pour les essais : un autre outil pour lire les liens, et une autre adresse que YouTube.
+    pub fn use_link_tool(&self, tool: &Path, url: &str) {
+        self.links.use_other(tool, url);
     }
     /// L'appli de l'iPhone, téléchargée dans ce dossier.
     pub fn phone_app(&self, dir: &Path) -> Res<PathBuf> {
@@ -176,6 +183,9 @@ impl Core {
             "web_link" => done(web::link(self, &arg::<String>(args, "id")?, &arg::<String>(args, "secret")?)?),
             "web_pause" => done(web::pause(self, arg(args, "on")?)?),
             "web_forget" => json!(web::forget(self)?),
+            "links" => link::status(self)?,
+            "link_add" => json!(link::add(self, &arg::<String>(args, "url")?)?),
+            "link_stop" => done(link::stop(self, arg(args, "id")?)),
             "update" => news::status(self),
             "update_look" => {
                 news::look(self)?;

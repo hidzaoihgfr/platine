@@ -84,6 +84,27 @@ export interface Web {
   wait: string | null;
 }
 
+/** Un son qui arrive d'un lien. */
+export interface Link {
+  id: number;
+  title: string | null;
+  step: "waiting" | "tools" | "looking" | "coming" | "turning" | "done" | "failed";
+  /** Où en est cette étape, de 0 à 1. */
+  part: number;
+  error: string | null;
+  /** Le morceau, une fois dans la bibliothèque. */
+  track: number | null;
+  /** Vrai s'il y était déjà. */
+  known: boolean;
+}
+export interface Links {
+  jobs: Link[];
+  /** Là où ils se rangent. Rien : il n'y a pas encore de dossier de musique. */
+  folder: string | null;
+  /** Vrai si les outils sont déjà sur ce PC. */
+  tools: boolean;
+}
+
 /** Les nouvelles versions de Platine. */
 export interface News {
   mine: string;

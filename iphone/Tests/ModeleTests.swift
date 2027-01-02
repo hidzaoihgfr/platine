@@ -296,4 +296,19 @@ final class InvitationTests: XCTestCase {
             XCTAssertEqual(newer(a, b), later, "\(a) et \(b)")
         }
     }
+
+    /// Un fichier d'Apple est une enveloppe binaire, avec une liste lisible au milieu.
+    func testSignature() {
+        let list = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict><key>CreationDate</key><date>2027-01-02T09:00:00Z</date><key>ExpirationDate</key><date>2027-01-09T09:00:00Z</date><key>TimeToLive</key><integer>7</integer></dict></plist>
+        """
+        let whole = Data([0x30, 0x82, 0x1F, 0x00, 0xFF, 0x3C]) + Data(list.utf8) + Data([0xA0, 0x82, 0x00, 0x3C])
+        let end = expiry(of: whole)
+        XCTAssertEqual(end, Date(timeIntervalSince1970: 1_799_485_200))
+        XCTAssertEqual(end.map { deadline($0, zone: TimeZone(secondsFromGMT: 3600)!) }, "samedi vers 10 h")
+        XCTAssertNil(expiry(of: Data("rien".utf8)))
+        XCTAssertNil(expiry(of: Data()))
+    }
 }

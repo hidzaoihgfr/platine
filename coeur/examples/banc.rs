@@ -3,6 +3,7 @@
 //! Usage : banc <port> <dossier des données> <dossier de l'écran> [dossier proposé par « Choisir un dossier »]
 //! Avec HEBERGEUR=<adresse>, la musique en ligne va chez ce faux hébergeur (voir `hebergeur.rs`).
 //! Avec NOUVELLES=<adresse>, les nouvelles versions viennent de cette page.
+//! Avec LECTEUR=<programme>, les liens YouTube passent par lui (voir `faux_lecteur.rs`).
 use coeur::Core;
 use serde_json::{json, Value};
 use std::{
@@ -31,6 +32,9 @@ fn main() {
     if let Ok(page) = std::env::var("NOUVELLES") {
         let mine: Value = serde_json::from_str(include_str!("../../package.json")).unwrap();
         core.follow_news(mine["version"].as_str().unwrap(), Path::new(data), Some(page));
+    }
+    if let Ok(tool) = std::env::var("LECTEUR") {
+        core.use_link_tool(Path::new(&tool), "http://x/watch?v=");
     }
     let home = Arc::new(Path::new(data).to_path_buf());
     // Les mêmes interdits que dans l'application, à ceci près que la musique arrive ici par la même adresse.

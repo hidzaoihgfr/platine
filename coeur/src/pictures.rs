@@ -46,12 +46,7 @@ impl Pictures {
     }
 
     fn make(&self, name: &str, bytes: &[u8]) -> Option<()> {
-        let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?;
-        let mut limits = Limits::default();
-        limits.max_image_width = Some(12_000);
-        limits.max_image_height = Some(12_000);
-        reader.limits(limits);
-        let image = flat(reader.decode().ok()?);
+        let image = decode(bytes)?;
         let big = shrink(&image, BIG);
         self.write(&self.file(name, false), &shrink(&big, SMALL), 82)?;
         self.write(&self.file(name, true), &big, 86)
@@ -59,8 +54,7 @@ impl Pictures {
 
     /// Écrit à côté puis renomme : une image n'existe jamais à moitié.
     fn write(&self, to: &Path, image: &DynamicImage, quality: u8) -> Option<()> {
-        let mut out = vec![];
-        JpegEncoder::new_with_quality(&mut out, quality).encode_image(image).ok()?;
+        let out = jpeg(image, quality)?;
         let part = to.with_extension(format!("{:?}.part", std::thread::current().id()).replace(['(', ')'], ""));
         fs::write(&part, out).ok()?;
         fs::rename(&part, to).ok()
@@ -100,6 +94,30 @@ impl Pictures {
             }
         }
     }
+}
+
+fn decode(bytes: &[u8]) -> Option<DynamicImage> {
+    let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(12_000);
+    limits.max_image_height = Some(12_000);
+    reader.limits(limits);
+    Some(flat(reader.decode().ok()?))
+}
+
+fn jpeg(image: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
+    let mut out = vec![];
+    JpegEncoder::new_with_quality(&mut out, quality).encode_image(image).ok()?;
+    Some(out)
+}
+
+/// Le milieu d'une vignette de vidéo, en carré : de quoi faire une pochette.
+pub fn square(bytes: &[u8]) -> Option<Vec<u8>> {
+    let image = decode(bytes)?;
+    let (w, h) = (image.width(), image.height());
+    // Une vignette 4:3 est celle d'une vidéo large, entre deux bandes noires.
+    let side = if w * 3 == h * 4 { h * 3 / 4 } else { w.min(h) };
+    jpeg(&shrink(&image.crop_imm((w - side) / 2, (h - side) / 2, side, side), BIG), 88)
 }
 
 /// Le JPEG ne connaît pas la transparence : elle devient noire, comme le reste de Platine.
@@ -174,6 +192,13 @@ mod tests {
         // Oubliée, puis retrouvée : elle est refaite.
         assert_eq!(p.keep(&png(1600, 900)).unwrap(), name);
         assert!(p.find(&name).is_some());
+    }
+
+    #[test]
+    fn squares() {
+        let size = |w, h| image::load_from_memory(&square(&png(w, h)).unwrap()).map(|i| (i.width(), i.height())).unwrap();
+        assert_eq!((size(1280, 720), size(480, 360), size(300, 900), size(2000, 2000)), ((720, 720), (270, 270), (300, 300), (800, 800)));
+        assert_eq!(square(b"rien"), None);
     }
 
     #[test]
