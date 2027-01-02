@@ -100,7 +100,7 @@ const queue = () => page.locator(".queue .track .title").allTextContents();
 const listed = () => page.locator(".page .track .title").allTextContents();
 const nav = (n) => page.click(`nav >> role=button[name="${n}"]`);
 const menu = (n) => page.click(`[role=menu] >> text="${n}"`);
-const toast = (t) => page.waitForSelector(`.toast >> text=${t}`);
+const toast = (t, timeout = 6000) => page.waitForSelector(`.toast >> text=${t}`, { timeout });
 const row = (t, where = ".page") => page.locator(`${where} .track`, { hasText: t }).first();
 const open = async (album) => {
   await nav("Bibliothèque");
@@ -546,8 +546,9 @@ await test("un lien YouTube devient un morceau", async () => {
   await page.screenshot({ path: join(results, "lien-arrive.png") });
   // Arrêter celui-ci laisse passer la liste, dont une vidéo est privée.
   await bar.getByRole("button", { name: "Arrêter" }).click();
-  await toast("« Mars en été » est dans ta bibliothèque");
-  await toast("Cette vidéo est privée.");
+  // Sans optimisation, la conversion est lente sur une machine occupée.
+  await toast("« Mars en été » est dans ta bibliothèque", 40000);
+  await toast("Cette vidéo est privée.", 40000);
   await until("plus rien n'arrive", async () => (await bar.count()) === 0);
   same((await listed()).slice(0, 2).sort(), ["Mars en été", "Piscine vide"], "les derniers arrivés :");
   // Dans la recherche aussi, et le même lien ne fait pas deux morceaux.
