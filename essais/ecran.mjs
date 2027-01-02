@@ -3,7 +3,7 @@
 // Il faut avant : npm run build, et cargo build -p coeur --examples
 import { spawn, spawnSync } from "node:child_process";
 import { createDecipheriv, createHash, createHmac } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -568,6 +568,48 @@ await test("retirer un dossier, puis le remettre", async () => {
   await page.waitForSelector("text=6 albums");
   await nav("Favoris");
   same(await listed(), ["Bouture"], "le favori est revenu :");
+});
+
+await test("une longue liste reste entière quand on y revient", async () => {
+  // Assez de morceaux pour que tous ne soient pas à l'écran : seules les lignes visibles existent.
+  const many = join(home, "Beaucoup");
+  mkdirSync(many);
+  for (let i = 1; i <= 150; i++) copyFileSync(join("coeur", "tests", "sons", "nu.opus"), join(many, `Zoé - Longue liste ${String(i).padStart(3, "0")}.opus`));
+  const call = async (name, args = {}) => (await (await fetch(`http://127.0.0.1:${PORT}/commande/${name}`, { method: "POST", body: JSON.stringify(args) })).json()).ok;
+  await call("add_folder", { path: many });
+  await until("la lecture du dossier", async () => !(await call("scan_status")).running, 20000);
+  const ids = (await call("library")).tracks.filter((t) => t.artist === "Zoé").sort((a, b) => a.title.localeCompare(b.title)).map((t) => t.id);
+  same(ids.length, 150, "morceaux trouvés :");
+  await call("create_playlist", { name: "Interminable", tracks: ids });
+  await page.reload();
+  await page.waitForSelector("nav");
+  /** Descend tout en bas, et dit ce qui se voit vraiment à l'écran. */
+  const bottom = async () => {
+    await page.waitForSelector(".page .tracks");
+    await page.evaluate(() => { const s = document.querySelector(".page"); s.scrollTop = s.scrollHeight; });
+    await wait(200);
+    return page.evaluate(() => {
+      const b = document.querySelector(".page").getBoundingClientRect();
+      return [...document.querySelectorAll(".page .track .title")].filter((t) => { const r = t.getBoundingClientRect(); return r.bottom > b.top && r.top < b.bottom; }).map((t) => t.textContent);
+    });
+  };
+  await nav("Bibliothèque");
+  await page.click('role=tab[name="Titres"]');
+  const first = await bottom();
+  if (first.length < 5) throw new Error("dès la première fois : " + first);
+  await nav("Réglages");
+  await nav("Bibliothèque");
+  same(await bottom(), first, "en revenant :");
+  await nav("Playlists");
+  await page.click('[aria-label="Playlist Interminable"]');
+  const list = await bottom();
+  same(list.at(-1), "Longue liste 150", "au bout de la playlist :");
+  await row("Longue liste 149").locator(".hit").click();
+  await until("le morceau du bas se joue", async () => (await title()) === "Longue liste 149" && (await playing()));
+  await nav("Bibliothèque");
+  await page.click('role=tab[name="Artistes"]');
+  await page.click('[aria-label^="Artiste Zoé"]');
+  same((await bottom()).length >= 5, true, "la page de l'artiste :");
 });
 
 await browser.close();

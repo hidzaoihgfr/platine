@@ -1,5 +1,5 @@
 import { Music2, Pause, Play, type LucideIcon } from "lucide-react";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ButtonHTMLAttributes, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type ButtonHTMLAttributes, type ReactNode, type RefObject } from "react";
 import { pictureUrl } from "../lib/ipc";
 import { here, routeKey, scrolls, useApp } from "../lib/store";
 
@@ -53,9 +53,6 @@ export function IconButton({ icon: Icon, label, size = 19, on, filled, tip = "to
   );
 }
 
-const Scroller = createContext<RefObject<HTMLDivElement | null>>({ current: null });
-export const useScroller = () => useContext(Scroller);
-
 /** Une zone qui défile. Avec `memory`, elle se retrouve au même endroit quand on y revient. */
 export function Scroll({ children, className = "", memory, ...rest }: { children: ReactNode; className?: string; memory?: string } & React.HTMLAttributes<HTMLDivElement>) {
   const ref = useRef<HTMLDivElement>(null);
@@ -68,11 +65,9 @@ export function Scroll({ children, className = "", memory, ...rest }: { children
     return () => el.removeEventListener("scroll", keep);
   }, [memory]);
   return (
-    <Scroller.Provider value={ref}>
-      <div ref={ref} className={`scroll ${className}`} {...rest}>
-        {children}
-      </div>
-    </Scroller.Provider>
+    <div ref={ref} className={`scroll ${className}`} {...rest}>
+      {children}
+    </div>
   );
 }
 

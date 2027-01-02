@@ -6,7 +6,7 @@ import { toggle, usePlayer } from "../lib/player";
 import { toggleFavorite, useApp } from "../lib/store";
 import type { Track } from "../lib/types";
 import { trackMenu, type Place } from "./menus";
-import { Cover, IconButton, useScroller } from "./ui";
+import { Cover, IconButton } from "./ui";
 
 export type Row = { key: number | string; track: Track; label?: number | null } | { key: string; heading: string };
 
@@ -32,15 +32,15 @@ const AHEAD = 6;
 
 /** Une liste de morceaux. Seules les lignes visibles existent : dix mille titres défilent comme dix. */
 export function TrackList({ rows, look, name, currentKey, onPlay, onMove, onRemove, place, artists }: Props) {
-  const scroller = useScroller();
   const box = useRef<HTMLDivElement>(null);
   const h = HEIGHT[look];
   const [[from, to], setRange] = useState<[number, number]>([0, 24]);
   const [drag, setDrag] = useState<{ from: number; to: number; y: number } | null>(null);
 
   useLayoutEffect(() => {
-    const el = scroller.current;
     const list = box.current;
+    // Cherchée dans la page elle-même : au moment où une page naît, React ne connaît pas encore la zone qui défile autour de la liste.
+    const el = list?.closest<HTMLElement>(".scroll");
     if (!el || !list) return;
     const measure = () => {
       const top = list.getBoundingClientRect().top - el.getBoundingClientRect().top;
@@ -57,14 +57,14 @@ export function TrackList({ rows, look, name, currentKey, onPlay, onMove, onRemo
       el.removeEventListener("scroll", measure);
       sizes.disconnect();
     };
-  }, [rows.length, h, scroller]);
+  }, [rows.length, h]);
 
   /** Attrape une ligne par sa poignée. La liste défile toute seule près des bords. */
   const grab = (e: React.PointerEvent, index: number) => {
     if (!onMove || e.button !== 0) return;
     e.preventDefault();
-    const el = scroller.current!;
     const list = box.current!;
+    const el = list.closest<HTMLElement>(".scroll")!;
     const handle = e.currentTarget as HTMLElement;
     handle.setPointerCapture(e.pointerId);
     const offset = e.clientY - list.getBoundingClientRect().top - index * h;
