@@ -54,7 +54,12 @@ final class ParcoursTests: XCTestCase {
     private func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
     private func tap(_ label: String) {
         let b = button(label)
-        until("impossible à toucher : \(label)") { b.exists && b.isHittable }
+        until("impossible à toucher : \(label)") {
+            if b.exists && b.isHittable { return true }
+            // Passé au-dessus de l'écran : on remonte la page.
+            if b.exists && b.frame.maxY < 70 { self.app.swipeDown(velocity: .slow) }
+            return false
+        }
         b.tap()
     }
     /// Ouvre un album. Ceux du bas passent sous la barre d'onglets, que le doigt toucherait à leur place : on les amène d'abord au milieu.
