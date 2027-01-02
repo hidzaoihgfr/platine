@@ -55,7 +55,7 @@ export const stopLink = (id: number) => void call("link_stop", { id }).catch((e)
 export function linkNotes(links: Links | null): string[] {
   return [
     `Platine récupère le son, le convertit en MP3${links?.folder ? ` et le range dans «\u00a0${links.folder}\u00a0»` : ""}.`,
-    ...(links?.tools ? [] : ["La première fois, il prend d’abord deux outils libres, yt-dlp et Deno, sur leur page officielle : environ 65 Mo."]),
+    ...(links?.tools ? [] : ["La première fois, il prend d’abord deux outils libres, yt-dlp et Deno, sur leur page officielle : environ 65\u00a0Mo."]),
     "YouTube et les artistes n’autorisent pas toujours la copie : n’ajoute que ce que tu as le droit de garder.",
   ];
 }
