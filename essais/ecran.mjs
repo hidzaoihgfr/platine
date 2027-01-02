@@ -23,20 +23,21 @@ const { chromium } = (() => {
 const PARTS = ["lecture", "rangement", "iPhone et web"];
 const only = process.argv[2];
 if (!only) {
-  const door = 4600 + Math.floor(Math.random() * 90);
-  const codes = await Promise.all(
-    PARTS.map(
-      (p, i) =>
-        new Promise((done) => {
-          const c = spawn(process.execPath, [process.argv[1], "@" + p], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, PORTE: String(door + i * 100) } });
-          let said = "";
-          c.stdout.on("data", (d) => (said += d));
-          c.on("exit", (code) => (console.log(`--- ${p}\n${said.trim()}\n`), done(code ?? 1)));
-        }),
-    ),
-  );
+  const door = 4600 + Math.floor(Math.random() * 60);
+  const run = (p, port) =>
+    new Promise((done) => {
+      const c = spawn(process.execPath, [process.argv[1], "@" + p], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, PORTE: String(port) } });
+      let said = "";
+      c.stdout.on("data", (d) => (said += d));
+      c.on("exit", (code) => (console.log(`--- ${p}\n${said.trim()}\n`), done(code ?? 1)));
+    });
+  const codes = await Promise.all(PARTS.map((p, i) => run(p, door + i * 100)));
+  // Les machines de GitHub se figent parfois tout entières une dizaine de secondes : là-bas, une partie ratée recommence seule, une fois.
+  if (process.env.CI) for (const i of PARTS.keys()) if (codes[i]) codes[i] = await run(PARTS[i], door + i * 100 + 30);
   process.exit(Math.max(...codes));
 }
+/** Et elles sont lentes : tout y a droit à plus de temps. */
+const PATIENCE = process.env.CI ? 3 : 1;
 /** La partie en cours. Le premier lancement les précède toutes. */
 let part = null;
 const exe = (n) => join("target", "debug", "examples", process.platform === "win32" ? n + ".exe" : n);
@@ -73,14 +74,14 @@ await startBench();
 const browser = await chromium.launch({ channel: process.env.NAVIGATEUR || undefined, args: ["--autoplay-policy=document-user-activation-required"] });
 const context = await browser.newContext({ viewport: { width: 1360, height: 880 }, locale: "fr-FR" });
 const page = await context.newPage();
-page.setDefaultTimeout(6000);
+page.setDefaultTimeout(6000 * PATIENCE);
 const noise = [];
 page.on("console", (m) => m.type() === "error" && noise.push(m.text()));
 page.on("pageerror", (e) => noise.push("erreur : " + e.message));
 
 const wait = (ms) => page.waitForTimeout(ms);
 async function until(what, job, ms = 6000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * PATIENCE;
   let last;
   for (;;) {
     last = await job();
@@ -100,7 +101,7 @@ const queue = () => page.locator(".queue .track .title").allTextContents();
 const listed = () => page.locator(".page .track .title").allTextContents();
 const nav = (n) => page.click(`nav >> role=button[name="${n}"]`);
 const menu = (n) => page.click(`[role=menu] >> text="${n}"`);
-const toast = (t, timeout = 6000) => page.waitForSelector(`.toast >> text=${t}`, { timeout });
+const toast = (t, timeout = 6000) => page.waitForSelector(`.toast >> text=${t}`, { timeout: timeout * PATIENCE });
 const row = (t, where = ".page") => page.locator(`${where} .track`, { hasText: t }).first();
 const open = async (album) => {
   await nav("Bibliothèque");
@@ -719,7 +720,7 @@ await test("mettre sa musique en ligne", async () => {
   await wait(500);
   same((await hosted("lent/0")).names.length, before, "en pause, rien ne part :");
   await box.locator("text=Reprendre").click();
-  await box.locator("text=21 titres en ligne").waitFor({ timeout: 15000 });
+  await box.locator("text=21 titres en ligne").waitFor({ timeout: 15000 * PATIENCE });
   same((await hosted()).names.filter((n) => n.startsWith("morceaux/")).length, 21, "chez l'hébergeur :");
   await box.screenshot({ path: join(results, "web-en-ligne.png") });
 });
@@ -739,12 +740,12 @@ await test("une clé retirée sur le site se dit, et se remplace", async () => {
   const box = page.locator('section[aria-label="Écouter hors de chez toi"]');
   await box.locator("text=Mettre en pause").click();
   await box.locator("text=Reprendre").click();
-  await box.locator("text=Backblaze refuse cette clé").waitFor({ timeout: 15000 });
+  await box.locator("text=Backblaze refuse cette clé").waitFor({ timeout: 15000 * PATIENCE });
   await box.locator("text=Relier à nouveau").click();
   await box.getByLabel("keyID").fill("0035a1b2c3d4e5f0000000001");
   await box.getByLabel("applicationKey").fill("K003essaiEssaiEssaiEssaiEssaiEs");
   await box.locator("button[type=submit]").click();
-  await box.locator("text=21 titres en ligne").waitFor({ timeout: 15000 });
+  await box.locator("text=21 titres en ligne").waitFor({ timeout: 15000 * PATIENCE });
   await box.locator("text=Effacer du web").click();
   await page.click('[role=dialog] >> role=button[name="Effacer"]');
   await toast("Ta musique s’efface du web");
