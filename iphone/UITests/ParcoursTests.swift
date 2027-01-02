@@ -383,6 +383,12 @@ final class ParcoursTests: XCTestCase {
 
         usleep(900_000)
         photo("11-ancien-verre")
+        // Sur le PC, quelqu'un vient de corriger les étiquettes d'un morceau : il n'a plus la même taille, et l'iPhone ne le sait pas encore.
+        let music = try XCTUnwrap(ProcessInfo.processInfo.environment["MUSIQUE"])
+        let fixed = try FileHandle(forWritingTo: URL(fileURLWithPath: music).appendingPathComponent("Les Arcades/Porte du sud/04 Brique après brique.mp3"))
+        try fixed.seekToEnd()
+        try fixed.write(contentsOf: Data("TAG".utf8) + Data(count: 125))
+        try fixed.close()
         // FLAC, Vorbis, Opus et MP3, l'un après l'autre.
         open("Porte du sud, Les Arcades")
         tap("Tout lire")

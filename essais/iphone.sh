@@ -30,7 +30,7 @@ if [ "$1" != logique ]; then
   echo
   xcrun simctl bootstatus "$IPHONE" -b > /dev/null
   xcrun simctl status_bar "$IPHONE" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 2>/dev/null
-  export TEST_RUNNER_BANC=http://127.0.0.1:4990 TEST_RUNNER_PHOTOS="$PWD/photos"
+  export TEST_RUNNER_BANC=http://127.0.0.1:4990 TEST_RUNNER_PHOTOS="$PWD/photos" TEST_RUNNER_MUSIQUE="$home/Musique"
 fi
 
 xcodebuild test-without-building -project iphone/Platine.xcodeproj -scheme Platine -destination "id=$IPHONE" -derivedDataPath iphone/build -only-testing:"$only" > "essais-$1.txt" 2>&1

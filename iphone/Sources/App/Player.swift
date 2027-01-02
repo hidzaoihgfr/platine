@@ -352,6 +352,8 @@ final class Player: NSObject, ObservableObject {
             // La coupure était passagère, le PC a changé d'adresse, ou le web prend le relais. Une deuxième chance, au même endroit.
             if retried != chance {
                 retried = chance
+                // Ses étiquettes ont peut-être été corrigées sur le PC : il n'a plus la taille annoncée. Le PC relit ses dossiers, et l'iPhone l'apprend.
+                if found { await store.refresh() }
                 // Le nom du morceau en ligne a peut-être changé. Et le web dit ici pourquoi il refuse.
                 let trouble = found ? nil : await store.sync()
                 guard mine == turn else { return }
