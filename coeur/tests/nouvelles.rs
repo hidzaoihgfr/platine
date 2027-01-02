@@ -20,7 +20,8 @@ struct Page {
     phone: Option<Vec<u8>>,
     /// Le fichier qui arrive n'est pas celui que la page annonce.
     spoiled: bool,
-    down: bool,
+    /// Ce que la page répond à la place, si elle ne va pas bien.
+    down: Option<u16>,
     asked: Vec<String>,
 }
 struct Github {
@@ -39,8 +40,8 @@ impl Github {
                 p.asked.push(r.url().into());
                 let asset = |name: &str, b: &[u8]| json!({ "name": name, "size": b.len(), "digest": digest(b), "browser_download_url": format!("{base}/v{}/{name}", p.version) });
                 let body = match r.url() {
-                    _ if p.down => {
-                        let _ = r.respond(tiny_http::Response::empty(503));
+                    _ if p.down.is_some() => {
+                        let _ = r.respond(tiny_http::Response::empty(p.down.unwrap()));
                         continue;
                     }
                     "/latest" => {
@@ -94,17 +95,22 @@ fn the_next_version_comes_by_itself() {
     assert!(version == "0.6.0" && !file.exists() && next.exists());
     // Elle attend toujours au lancement suivant, même sans internet.
     drop(core);
-    g.set(|p| p.down = true);
+    g.set(|p| p.down = Some(503));
     let core = platine(tmp.path(), "0.4.0", &g);
     assert_eq!((&status(&core)["next"], &status(&core)["ready"]), (&json!("0.6.0"), &json!(true)));
     until("la panne se voit", || status(&core)["error"].as_str().is_some_and(|e| e.contains("internet")));
     assert_eq!(core.next_version(true).unwrap().0, "0.6.0");
+    // GitHub qui refuse n'est pas une panne d'internet : la bonne raison, ou l'on chercherait au mauvais endroit.
+    for no in [403, 429] {
+        g.set(|p| p.down = Some(no));
+        assert!(core.call("update_look", &json!({})).unwrap_err().0.contains("trop de demandes"), "{no}");
+    }
     // Abîmée sur le disque, elle ne s'installe pas.
     fs::write(&next, b"autre chose").unwrap();
     assert!(core.next_version(true).is_none());
     // Installée : plus rien n'attend.
     drop(core);
-    g.set(|p| p.down = false);
+    g.set(|p| p.down = None);
     let core = platine(tmp.path(), "0.6.0", &g);
     until("à jour", || status(&core)["at"].is_i64());
     assert_eq!((&status(&core)["next"], &status(&core)["ready"], &status(&core)["notes"][0]), (&Value::Null, &json!(false), &json!("Une chose")));

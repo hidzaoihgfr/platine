@@ -28,6 +28,7 @@ const SOONER: Duration = Duration::from_secs(20 * 60);
 /// Le temps que Platine s'ouvre, et que la musique commence.
 const SETTLE: Duration = Duration::from_secs(20);
 const AWAY: &str = "La page de Platine ne répond pas. Ce PC est-il relié à internet ?";
+pub const BUSY: &str = "GitHub reçoit trop de demandes depuis ta connexion. Réessaie dans une heure.";
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 struct Release {
@@ -76,6 +77,7 @@ fn read(v: &Value, files: &str) -> Option<Release> {
 fn phrase(m: Missed) -> Error {
     Error(match m {
         Missed::Away | Missed::Stopped => AWAY.into(),
+        Missed::Busy => BUSY.into(),
         Missed::Spoiled => "La nouvelle version est arrivée abîmée. Platine réessaiera.".into(),
         Missed::Disk => "Il n'y a pas assez de place sur ce PC pour la nouvelle version.".into(),
         Missed::Barred => "Ce PC n'a pas laissé entrer la nouvelle version. Un antivirus l'a peut-être arrêtée.".into(),
@@ -113,7 +115,7 @@ pub fn look(core: &Core) -> Res<()> {
     let r = look_now(core);
     let mut s = n.state.lock();
     s.looking = false;
-    s.next = Some(Instant::now() + if r.as_ref().is_err_and(|e| e.0 == AWAY) { SOONER } else { OFTEN });
+    s.next = Some(Instant::now() + if r.as_ref().is_err_and(|e| e.0 == AWAY || e.0 == BUSY) { SOONER } else { OFTEN });
     s.error = r.as_ref().err().map(|e| e.0.clone());
     r
 }

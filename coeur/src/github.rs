@@ -21,6 +21,8 @@ pub struct Piece {
 #[derive(Debug, PartialEq)]
 pub enum Missed {
     Away,
+    /// GitHub compte les demandes de chaque connexion, et n'en accepte que soixante par heure. Une adresse partagée y arrive parfois.
+    Busy,
     /// Il est arrivé, mais ce n'est pas lui.
     Spoiled,
     /// On s'est arrêté exprès.
@@ -38,7 +40,8 @@ impl From<io::Error> for Missed {
 
 /// Ce que dit la page de la dernière version d'un projet.
 pub fn latest(page: &str) -> Result<Value, Missed> {
-    web::agent(page).get(page).set("Accept", "application/vnd.github+json").call().map_err(|_| Missed::Away)?.into_json().map_err(|_| Missed::Away)
+    let answer = web::agent(page).get(page).set("Accept", "application/vnd.github+json").call();
+    answer.map_err(|e| if let ureq::Error::Status(403 | 429, _) = e { Missed::Busy } else { Missed::Away })?.into_json().map_err(|_| Missed::Away)
 }
 
 /// Un des fichiers de la page. Venu d'ailleurs que `from`, ou sans empreinte, c'est comme s'il n'y était pas.

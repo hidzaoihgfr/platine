@@ -515,6 +515,7 @@ if (setup) {
       job = (await core("links")).jobs.find((j) => j.id === id);
       return ["done", "failed"].includes(job.step) || JSON.stringify(job);
     }, 240000);
+    if (job.error?.startsWith("GitHub reçoit trop de demandes")) return "GitHub limite cette machine, qui partage son adresse : les outils ne sont pas venus";
     if (job.step !== "done") throw new Error(job.error);
     const t = (await core("library")).tracks.find((t) => t.id === job.track);
     if (t?.kind !== "mp3" || Math.abs(t.duration - 3) > 0.2) throw new Error(JSON.stringify(t ?? job));
@@ -539,6 +540,7 @@ if (setup) {
       if (!shown && job.step === "tools" && job.part > 0.3) (shown = true), photo("lien");
       return ["done", "failed"].includes(job.step) || JSON.stringify(job);
     }, 300000);
+    if (job.error?.startsWith("GitHub reçoit trop de demandes")) return "GitHub limite cette machine : les outils ne sont pas venus";
     if (!(await core("links")).tools) throw new Error("les outils ne sont pas arrivés : " + job.error);
     if (job.step === "failed") {
       // YouTube se méfie des machines de GitHub : ce refus-là n'apprend rien. Un autre, si.

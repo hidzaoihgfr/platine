@@ -8,7 +8,9 @@ mod what;
 use crate::{
     error::{is_full, Res},
     github::Missed,
-    library, pictures, scan, Core, Error,
+    library,
+    news::BUSY,
+    pictures, scan, Core, Error,
 };
 use lofty::{
     config::WriteOptions,
@@ -273,6 +275,7 @@ fn work(core: &Arc<Core>, job: &Job) -> Result<(Option<i64>, bool), Trouble> {
                 .map_err(|m| match m {
                     Missed::Stopped => Trouble::Stopped,
                     Missed::Away => Trouble::Halt("Les outils pour lire YouTube ne sont pas arrivés. Ce PC est-il relié à internet ?".into()),
+                    Missed::Busy => Trouble::Halt(BUSY.into()),
                     Missed::Spoiled => Trouble::Halt("Les outils pour lire YouTube sont arrivés abîmés. Réessaie.".into()),
                     Missed::Disk => Trouble::Halt("Il n'y a plus de place sur ce PC.".into()),
                     Missed::Barred => Trouble::Halt("Un antivirus a sans doute bloqué l'outil qui lit YouTube. Autorise « yt-dlp », puis réessaie.".into()),
