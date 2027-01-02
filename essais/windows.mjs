@@ -107,6 +107,15 @@ const photo = (name) => {
     [Convert]::ToBase64String($m.ToArray())`);
   for (let i = 0; i < image.length; i += 8000) console.log(`PHOTO|${name}|${image.slice(i, i + 8000)}`);
 };
+/** Ce qui dessine la fenêtre de Platine : aucun, quand elle est fermée. D'autres programmes de Windows s'en servent aussi. */
+const views = () =>
+  ps(`@(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | ? { $_.CommandLine -match 'platine|app\\.musique\\.bureau' } | % { if ($_.CommandLine -match '--type=([\\w-]+)') { $Matches[1] } else { 'principal' } }) -join ' '`);
+/** Repart d'un Windows où aucun Platine n'est ouvert, même si l'essai d'avant a mal fini. */
+async function afresh() {
+  ps("Stop-Process -Name platine -Force -ErrorAction SilentlyContinue");
+  await wait(1500);
+  await start();
+}
 const title = () => page.locator(".player .title").textContent();
 const playing = async () => (await page.locator(".buttons .playbtn").getAttribute("aria-label")) === "Pause";
 const time = async () => (await page.locator(".progress .num").first().textContent()).split(":").reduce((s, x) => s * 60 + Number(x), 0);
@@ -333,8 +342,11 @@ await test("mettre sa musique en ligne", async () => {
   if (kept.some((b) => b.includes("K003essai") || b.includes(hex))) throw new Error("la clé est lisible sur le disque");
 });
 await test("fermer la fenêtre n'arrête pas l'iPhone", async () => {
+  const drawn = views(), t = Date.now();
+  if (!drawn) throw new Error("rien ne dessine la fenêtre ?");
   await page.click('role=button[name="Fermer"]');
-  await until("la fenêtre est partie", async () => ps("@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count") === "0");
+  await until("la fenêtre est partie", async () => views() === "" || views(), 40000);
+  const gone = ((Date.now() - t) / 1000).toFixed(1);
   const heard = await listens();
   const memory = ps("[int]((Get-Process platine | Measure-Object WorkingSet64 -Sum).Sum / 1MB)");
   // Rouvrir Platine rend une fenêtre, toujours au même programme.
@@ -345,7 +357,7 @@ await test("fermer la fenêtre n'arrête pas l'iPhone", async () => {
   await page.click(".player >> role=button[name=\"Lire\"]");
   await until("la lecture", playing);
   await until("le panneau de Windows aussi", async () => panel("voir").startsWith("app.musique.bureau | Spirale") || panel("voir"));
-  return `${heard}, ${memory} Mo sans fenêtre`;
+  return `${heard}, ${memory} Mo sans fenêtre, partie en ${gone} s (${drawn.split(" ").length} processus)`;
 });
 await test("démarrer avec Windows, sans fenêtre", async () => {
   const run = () => ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -ErrorAction SilentlyContinue).Platine");
@@ -359,11 +371,11 @@ await test("démarrer avec Windows, sans fenêtre", async () => {
   await wait(1000);
   launch("--discret");
   await until("l'iPhone écoute", () => listens().then(() => true, (e) => e.message));
-  if (ps("@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count") !== "0") throw new Error("une fenêtre s'est ouverte");
+  if (views()) throw new Error("une fenêtre s'est ouverte");
   // Relancé discrètement une deuxième fois : toujours rien.
   spawn(exe, ["--discret"], { stdio: "ignore" });
   await wait(2500);
-  if (ps("@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count") !== "0") throw new Error("une fenêtre s'est ouverte");
+  if (views()) throw new Error("une fenêtre s'est ouverte");
   spawn(exe, [], { stdio: "ignore" });
   await seize();
   // Windows a rouvert le coffre : la musique en ligne se tient encore à jour.
@@ -410,7 +422,7 @@ if (setup) {
 
   await test("une nouvelle version s'installe quand on le demande, et Platine revient", async () => {
     mark();
-    await start();
+    await afresh();
     await page.waitForSelector(".toast >> text=Platine 99.0.0 est prêt", { timeout: 50000 });
     photo("version");
     const before = running(), t = Date.now();
@@ -426,18 +438,16 @@ if (setup) {
     return `revenu en ${took} s`;
   });
   await test("fenêtre fermée, elle s'installe toute seule, et l'iPhone retrouve la musique", async () => {
-    ps("Stop-Process -Name platine -Force");
-    await wait(1500);
     mark();
-    await start();
+    await afresh();
     await core("phone_open");
     await until("elle est prête", async () => (await core("update")).ready, 30000);
     const before = running();
     await page.click('role=button[name="Fermer"]');
     await until("Platine se remplace", async () => ended !== null, 60000);
     await until("l'iPhone écoute de nouveau", () => listens().then(() => true, (e) => e.message), 30000);
-    const windows = ps("@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count");
-    if (entry() !== version || running() === before || windows !== "0") throw new Error(`${entry()}, ${before} puis ${running()}, ${windows} fenêtre(s)`);
+    const drawn = views();
+    if (entry() !== version || running() === before || drawn) throw new Error(`${entry()}, ${before} puis ${running()}, fenêtre : ${drawn}`);
     ps("Stop-Process -Name platine -Force");
     await wait(1500);
     ended = null;
@@ -445,7 +455,9 @@ if (setup) {
   await test("une installation qui n'aboutit pas ne se répète pas sans fin", async () => {
     // Deux essais déjà, et le numéro n'a pas changé : Platine n'insiste plus de lui-même.
     mark();
-    await start();
+    await afresh();
+    const tried = await core("get_note", { key: "update_tried" });
+    await core("set_note", { key: "update_tried", value: { version: "99.0.0", times: 2 } });
     await core("phone_close");
     await until("elle est prête", async () => (await core("update")).ready, 30000);
     await page.click('role=button[name="Fermer"]');
@@ -453,9 +465,10 @@ if (setup) {
     await wait(8000);
     if (entry() !== "0.0.1") throw new Error("installée une troisième fois");
     ended = null;
+    return `les essais étaient comptés : ${tried?.times}`;
   });
   await test("en quittant, elle s'installe sans rien rouvrir", async () => {
-    await start();
+    await afresh();
     await core("set_note", { key: "update_tried", value: null });
     await until("elle est prête", async () => (await core("update")).ready, 30000);
     await page.click('role=button[name="Fermer"]');
@@ -494,7 +507,7 @@ if (setup) {
     const site = createServer((r, a) => (a.writeHead(200, { "Content-Type": "audio/mp4", "Content-Length": sound.length }), a.end(r.method === "HEAD" ? undefined : sound)));
     await new Promise((r) => site.listen(0, "127.0.0.1", r));
     process.env.PLATINE_LIENS = `http://127.0.0.1:${site.address().port}/watch?v=`;
-    await start();
+    await afresh();
     const id = await paste("https://youtu.be/essai_essai");
     let job;
     await until("la fin", async () => {
@@ -513,7 +526,7 @@ if (setup) {
   delete process.env.PLATINE_LIENS;
   await close();
   await test("un vrai lien YouTube", async () => {
-    await start();
+    await afresh();
     // « Big Buck Bunny », un film libre de la fondation Blender (licence CC BY).
     const id = await paste("https://www.youtube.com/watch?v=aqz-KE-bpKQ");
     await page.click('nav >> role=button[name="Bibliothèque"]');
