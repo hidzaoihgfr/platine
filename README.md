@@ -1,6 +1,6 @@
 # Platine
 
-Ta musique, rangée sur ton PC, dans une appli à toi, et sur ton iPhone : albums, artistes, favoris, playlists. Sans pub, et sans internet, sauf si tu veux l'écouter hors de chez toi.
+Ta musique, rangée sur ton PC, dans une appli à toi, et sur ton iPhone : albums, artistes, favoris, playlists. Sans pub ni compte. Internet ne sert qu'aux mises à jour, aux liens que tu ajoutes, et à l'écouter hors de chez toi.
 
 - **[Télécharger Platine pour Windows](https://github.com/hidzaoihgfr/platine/releases/latest/download/Platine-setup.exe)**. Windows prévient que l'appli n'est pas signée : « Informations complémentaires », puis « Exécuter quand même ».
 - **[Télécharger Platine pour iPhone](https://github.com/hidzaoihgfr/platine/releases/latest/download/Platine.ipa)**, puis suis [ces étapes](#sur-liphone).
@@ -13,6 +13,8 @@ Ta musique, rangée sur ton PC, dans une appli à toi, et sur ton iPhone : album
 - **Formats :** MP3, AAC (M4A), FLAC, Ogg, Opus et WAV. Les autres (WMA, AIFF, Apple Lossless…) sont comptés dans les réglages.
 - **Une nouvelle musique apparaît toute seule** : au lancement, et en revenant dans la fenêtre.
 - **Un fichier renommé ou déplacé** garde ses favoris et ses playlists. Un disque débranché aussi.
+- **Un lien YouTube** devient un MP3, avec titre, artiste et pochette, rangé dans le sous-dossier `YouTube` de ton premier dossier de musique. La première fois, Platine prend deux outils libres sur leur page officielle, [yt-dlp](https://github.com/yt-dlp/yt-dlp) et [Deno](https://deno.com). YouTube et les artistes n'autorisent pas toujours la copie : n'ajoute que ce que tu as le droit de garder.
+- **Sur le PC, elle se met à jour toute seule**, quand tu n'écoutes rien. Cela se coupe dans les réglages.
 - **Les chansons d'osu!** : ajoute le dossier `Songs`. Chaque chanson arrive avec son titre et son image, sans les bruitages.
 - **Au clavier :** Espace, Ctrl + flèches, Ctrl + F… La liste est dans les réglages. Les touches de musique marchent aussi.
 
@@ -26,7 +28,11 @@ C'est gratuit : ton identifiant Apple suffit. Il faut un câble la première foi
 4. Sur l'iPhone, active **Réglages › Confidentialité et sécurité › Mode développeur** : il redémarre. Puis, dans **Réglages › Général › VPN et gestion de l'appareil**, fais confiance à ton identifiant.
 5. Dans Platine sur le PC : **Réglages › Afficher le QR code**. Ouvre Platine sur l'iPhone, et scanne-le.
 
-Apple ne laisse vivre ces applis que sept jours, et trois à la fois. Sideloadly les renouvelle tout seul, avant la fin, quand le PC est allumé et que l'iPhone est sur le même Wi-Fi, écran allumé : dans iTunes, coche « Synchroniser avec cet iPhone en Wi-Fi ». Si l'appli ne s'ouvre plus, recommence l'étape 3 avec le même identifiant, sans la supprimer : ta musique téléchargée reste là. Ce n'est pas un outil d'Apple : si tu préfères ne pas lui confier ton identifiant habituel, crées-en un rien que pour lui.
+Apple ne laisse vivre ces applis que sept jours, et trois à la fois. Sideloadly les renouvelle tout seul, avant la fin, quand le PC est allumé et que l'iPhone est sur le même Wi-Fi, écran allumé : dans iTunes, coche « Synchroniser avec cet iPhone en Wi-Fi ». Si l'appli ne s'ouvre plus, recommence l'étape 3 avec le même identifiant, sans la supprimer : ta musique téléchargée reste là. L'appli prévient deux jours avant la fin, dans l'onglet « Connexion ».
+
+Apple ne la laisse pas non plus se mettre à jour toute seule. Quand une version l'attend, elle le dit : sur le PC, dans **Réglages › Appareils autorisés**, clique sur « Mettre à jour », puis glisse le fichier dans Sideloadly.
+
+Sideloadly n'est pas un outil d'Apple : si tu préfères ne pas lui confier ton identifiant habituel, crées-en un rien que pour lui.
 
 ## Hors de chez toi
 
