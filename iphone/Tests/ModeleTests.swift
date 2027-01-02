@@ -289,4 +289,11 @@ final class InvitationTests: XCTestCase {
         XCTAssertFalse(all.contains("192.168.1.20") || all.contains("192.168.1.0") || all.contains("192.168.1.255"))
         XCTAssertEqual(neighbours("n'importe quoi"), [])
     }
+
+    /// Les mêmes cas que `coeur/src/news.rs`.
+    func testVersions() {
+        for (a, b, later) in [("0.4.0", "0.3.0", true), ("0.10.0", "0.9.3", true), ("1.0.0", "0.99.99", true), ("0.3.0", "0.3.0", false), ("0.2.9", "0.3.0", false), ("0.4", "0.3.0", false), ("0.4.0-essai", "0.3.0", false), ("", "0.3.0", false)] {
+            XCTAssertEqual(newer(a, b), later, "\(a) et \(b)")
+        }
+    }
 }

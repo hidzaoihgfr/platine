@@ -136,8 +136,13 @@ async fn pair(State(core): App, Json(hello): Json<phone::Hello>) -> Result<Json<
 }
 
 async fn library(State(core): App, q: Proof, method: Method, uri: Uri, headers: HeaderMap) -> Result<Response, No> {
+    let device = q.as_ref().map(|q| q.a.clone()).unwrap_or_default();
     verify(&core, q, &method, &uri, b"", ORDER_LASTS)?;
+    let app = headers.get("platine").and_then(|h| h.to_str().ok()).map(String::from);
     let text = aside(move || {
+        if let Some(app) = app {
+            phone::runs(&core, &device, &app);
+        }
         // La fenêtre du PC est peut-être fermée : c'est l'iPhone qui donne l'occasion de chercher les nouveautés.
         core.refresh_if_old();
         crate::library::for_phone(&core, None)

@@ -28,7 +28,7 @@ jobs:
     # Ces Mac sont lents quand il faut tout recompiler.
     timeout-minutes: 70
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Toutes les fautes d'un coup, en moins d'une minute, avant la vraie compilation.
       - name: Relire le code
         run: |
@@ -95,12 +95,12 @@ jobs:
           /usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" -c "Print CFBundleShortVersionString" -c "Print MinimumOSVersion" -c "Print UIDeviceFamily" -c "Print UIBackgroundModes" -c "Print NSAppTransportSecurity" -c "Print CFBundleIcons" Payload/Platine.app/Info.plist || true
           du -sh Payload/Platine.app; ls Payload/Platine.app
           zip -qry ../Platine.ipa Payload && ls -la ../Platine.ipa
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !contains(github.event.head_commit.message, '[mesure]') }}
         with:
           name: Platine pour iPhone
           path: Platine.ipa
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: Images de l'iPhone
@@ -120,11 +120,11 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       PASSAGE: ${{ inputs.passage }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Ce passage a tout réussi
         if: ${{ inputs.passage }}
         run: test "$(gh run view "$PASSAGE" --json conclusion,workflowName -q '.workflowName + " " + .conclusion')" = "iPhone success"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: Platine pour iPhone
           run-id: ${{ inputs.passage || github.run_id }}

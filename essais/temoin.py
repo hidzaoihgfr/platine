@@ -1,7 +1,9 @@
 """Note ce qui se passe pendant les essais.
 temoin.py <port> <port du PC> : se place entre l'iPhone et le PC, et note chaque demande avec l'heure.
+temoin.py versions <port> : un faux GitHub, qui annonce la version qu'on lui dit (POST /0.5.0).
 temoin.py machine : note ce qui occupe le Mac, toutes les deux secondes. Un essai lent sur un Mac débordé ne dit rien de l'appli."""
-import asyncio, re, subprocess, sys, time
+import asyncio, json, re, subprocess, sys, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 def occupied():
@@ -23,6 +25,27 @@ def occupied():
                 names = None
 
 
+class Versions(BaseHTTPRequestHandler):
+    now = "0.0.1"
+
+    def do_GET(self):
+        where = f"http://{self.headers['Host']}"
+        files = [{"name": "Platine.ipa", "size": 1, "digest": "sha256:" + "0" * 64, "browser_download_url": f"{where}/Platine.ipa"}]
+        self.reply(json.dumps({"tag_name": "v" + Versions.now, "body": "- Une chose", "assets": files}))
+
+    def do_POST(self):
+        Versions.now = self.path.strip("/")
+        self.reply("{}")
+
+    def reply(self, text):
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(text)))
+        self.end_headers()
+        self.wfile.write(text.encode())
+
+
+if sys.argv[1] == "versions":
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])), Versions).serve_forever()
 if sys.argv[1] == "machine":
     occupied()
     sys.exit()

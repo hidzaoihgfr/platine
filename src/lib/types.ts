@@ -55,7 +55,10 @@ export interface Phones {
   online: boolean;
   now: number;
   invitation: { code: string; link: string; qr: { size: number; path: string } } | null;
-  devices: { id: string; name: string; added: number; seen: number }[];
+  /** `app` : la version de Platine qu'il fait tourner. `old` : il en existe une plus récente. */
+  devices: { id: string; name: string; added: number; seen: number; app: string | null; old: boolean }[];
+  /** La dernière version de l'appli iPhone. */
+  app: string | null;
   /** Ceux-ci n'existent que sous Windows. */
   startup?: boolean;
   allowed?: boolean;
@@ -79,6 +82,22 @@ export interface Web {
   refused: boolean;
   /** Pourquoi l'envoi patiente : un jeu, une connexion limitée. */
   wait: string | null;
+}
+
+/** Les nouvelles versions de Platine. */
+export interface News {
+  mine: string;
+  /** Faux si la personne préfère s'en occuper elle-même. */
+  auto: boolean;
+  /** La suivante, s'il y en a une. */
+  next: string | null;
+  /** Ce qu'elle apporte ou, à jour, ce que celle-ci a apporté. */
+  notes: string[] | null;
+  /** Vrai quand elle est arrivée, et vérifiée. */
+  ready: boolean;
+  looking: boolean;
+  at: number | null;
+  error: string | null;
 }
 
 export interface ScanStatus {

@@ -53,6 +53,20 @@ export function IconButton({ icon: Icon, label, size = 19, on, filled, tip = "to
   );
 }
 
+/** Un oui ou un non, avec ce qu'il change. */
+export function Switch({ on, label, hint, change }: { on: boolean; label: string; hint: string; change: (on: boolean) => void }) {
+  return (
+    <label className="switch">
+      <input type="checkbox" role="switch" checked={on} onChange={(e) => change(e.target.checked)} />
+      <i aria-hidden />
+      <span className="names">
+        <span className="title">{label}</span>
+        <span className="by">{hint}</span>
+      </span>
+    </label>
+  );
+}
+
 /** Une zone qui défile. Avec `memory`, elle se retrouve au même endroit quand on y revient. */
 export function Scroll({ children, className = "", memory, ...rest }: { children: ReactNode; className?: string; memory?: string } & React.HTMLAttributes<HTMLDivElement>) {
   const ref = useRef<HTMLDivElement>(null);

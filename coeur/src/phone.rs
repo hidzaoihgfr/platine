@@ -1,7 +1,7 @@
 //! L'iPhone : l'inviter, le reconnaître, l'oublier. Un appareil à la fois, et seulement ceux que l'on a choisis.
 use crate::{
     error::Res,
-    library, now,
+    library, news, now,
     proof::{self, Key},
     server, web, Core, Error,
 };
@@ -25,6 +25,8 @@ pub struct Device {
     pub key: Key,
     added: i64,
     seen: i64,
+    /// La version de Platine qu'il fait tourner. Rien : une des premières, qui ne la disaient pas.
+    app: Option<String>,
     /// Dernière fois écrite dans la base : inutile de l'user à chaque pochette.
     saved: i64,
 }
@@ -47,8 +49,8 @@ pub struct Phones {
 impl Phones {
     pub fn load(db: &Connection) -> Res<Self> {
         let devices = db
-            .prepare("SELECT id, name, key, added, seen FROM devices")?
-            .query_map([], |r| Ok((r.get(0)?, Device { name: r.get(1)?, key: r.get(2)?, added: r.get(3)?, seen: r.get(4)?, saved: r.get(4)? })))?
+            .prepare("SELECT id, name, key, added, seen, app FROM devices")?
+            .query_map([], |r| Ok((r.get(0)?, Device { name: r.get(1)?, key: r.get(2)?, added: r.get(3)?, seen: r.get(4)?, saved: r.get(4)?, app: r.get(5)? })))?
             .collect::<Result<_, _>>()?;
         Ok(Self { devices: Mutex::new(devices), ..Default::default() })
     }
@@ -76,9 +78,12 @@ pub fn status(core: &Core) -> Res<Value> {
         }
         _ => Value::Null,
     };
-    let mut devices: Vec<_> = p.devices.lock().iter().map(|(id, d)| json!({ "id": id, "name": d.name, "added": d.added, "seen": d.seen })).collect();
+    // La dernière à ne pas dire son numéro était la 0.3.0.
+    let latest = core.news.phone();
+    let old = |d: &Device| latest.as_deref().is_some_and(|l| news::newer(l, d.app.as_deref().unwrap_or("0.3.0")));
+    let mut devices: Vec<_> = p.devices.lock().iter().map(|(id, d)| json!({ "id": id, "name": d.name, "added": d.added, "seen": d.seen, "app": d.app, "old": old(d) })).collect();
     devices.sort_by_key(|d| d["added"].as_i64());
-    Ok(json!({ "open": port.is_some(), "port": port, "online": !places.is_empty(), "invitation": invited, "devices": devices, "now": now() }))
+    Ok(json!({ "open": port.is_some(), "port": port, "online": !places.is_empty(), "invitation": invited, "devices": devices, "app": latest, "now": now() }))
 }
 
 /// Ouvre la porte aux iPhone, et s'en souvient pour les prochains lancements.
@@ -229,8 +234,18 @@ pub fn pair(core: &Core, hello: &Hello) -> Res<Welcome> {
     *invitation = None;
     let t = now();
     core.db.lock().execute("INSERT INTO devices (id, name, key, added, seen) VALUES (?1, ?2, ?3, ?4, ?4) ON CONFLICT (id) DO UPDATE SET name = ?2, key = ?3, seen = ?4", params![hello.id, name, key, t])?;
-    core.phones.devices.lock().insert(hello.id.clone(), Device { name, key, added: t, seen: t, saved: t });
+    core.phones.devices.lock().insert(hello.id.clone(), Device { name, key, added: t, seen: t, saved: t, app: None });
     Ok(welcome)
+}
+
+/// Cet appareil dit quelle version de Platine il fait tourner.
+pub fn runs(core: &Core, id: &str, app: &str) {
+    let app: String = app.chars().filter(|c| c.is_ascii_digit() || *c == '.').take(20).collect();
+    match core.phones.devices.lock().get_mut(id) {
+        Some(d) if d.app.as_ref() != Some(&app) => d.app = Some(app.clone()),
+        _ => return,
+    }
+    let _ = core.db.lock().execute("UPDATE devices SET app = ? WHERE id = ?", params![app, id]);
 }
 
 /// Cet appareil vient de se montrer.

@@ -175,6 +175,7 @@ private struct Bars: View {
 
 private struct TabBar: View {
     @EnvironmentObject private var nav: Nav
+    @EnvironmentObject private var store: Store
     @Namespace private var space
 
     var body: some View {
@@ -187,6 +188,8 @@ private struct TabBar: View {
                 } label: {
                     VStack(spacing: 4) {
                         Image(systemName: t.icon).font(.system(size: 18, weight: .medium)).frame(height: 22)
+                            // Un point : il y a quelque chose à voir là.
+                            .overlay(alignment: .topTrailing) { if t == .pc, store.next != nil { Circle().fill(.white).frame(width: 7, height: 7).offset(x: 6, y: -1) } }
                         Text(t.name).font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
                     }
                     .foregroundStyle(on ? .white : Color.soft)

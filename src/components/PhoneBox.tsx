@@ -4,7 +4,7 @@ import { ago } from "../lib/format";
 import { call, message } from "../lib/ipc";
 import { toast, useApp } from "../lib/store";
 import type { Phones } from "../lib/types";
-import { Button } from "./ui";
+import { Button, Switch } from "./ui";
 
 /** Ce que le PC sait des iPhone, redemandé tant que la page est ouverte : un appareil se relie sans qu'on touche au PC. */
 export function usePhones() {
@@ -102,21 +102,20 @@ export function PhoneBox({ phones, act }: { phones: Phones; act: Act }) {
   );
 }
 
-function Switch({ on, label, hint, change }: { on: boolean; label: string; hint: string; change: (on: boolean) => void }) {
-  return (
-    <label className="switch">
-      <input type="checkbox" role="switch" checked={on} onChange={(e) => change(e.target.checked)} />
-      <i aria-hidden />
-      <span className="names">
-        <span className="title">{label}</span>
-        <span className="by">{hint}</span>
-      </span>
-    </label>
-  );
-}
-
 /** Les appareils déjà reliés, un par un. */
 export function DevicesBox({ phones, act }: { phones: Phones; act: Act }) {
+  const [file, setFile] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  /** Apple ne laisse pas une appli comme celle-ci se remplacer toute seule : le PC prépare le fichier, et dit quoi en faire. */
+  const fetchApp = async () => {
+    setBusy(true);
+    try {
+      setFile(await call<string>("phone_app"));
+    } catch (e) {
+      toast(message(e), { bad: true, about: "iphone" });
+    }
+    setBusy(false);
+  };
   const forget = (d: Phones["devices"][number]) =>
     useApp.setState({
       ask: { kind: "sure", title: `Retirer ${d.name} ?`, text: "Il n’aura plus accès à ta musique. Pour le remettre, il faudra scanner un nouveau code.", confirm: "Retirer", done: () => act("phone_forget", { id: d.id }) },
@@ -132,14 +131,36 @@ export function DevicesBox({ phones, act }: { phones: Phones; act: Act }) {
             </span>
             <span className="names">
               <span className="title">{d.name}</span>
-              <span className="by">{phones.now - d.seen < 90_000 ? "Connecté maintenant" : `Vu ${ago(d.seen, phones.now)}`}</span>
+              <span className="by">
+                {phones.now - d.seen < 90_000 ? "Connecté maintenant" : `Vu ${ago(d.seen, phones.now)}`}
+                {d.old ? `, Platine ${phones.app} l’attend` : d.app ? `, Platine ${d.app}` : ""}
+              </span>
             </span>
+            {d.old && (
+              <button type="button" className="link strong" aria-label={`Mettre à jour ${d.name}`} disabled={busy} onClick={() => void fetchApp()}>
+                {busy ? "Un instant…" : "Mettre à jour"}
+              </button>
+            )}
             <button type="button" className="link" aria-label={`Retirer ${d.name}`} onClick={() => forget(d)}>
               Retirer
             </button>
           </li>
         ))}
       </ul>
+      {file && phones.devices.some((d) => d.old) && (
+        <div className="steps" role="status">
+          <ol>
+            <li>
+              « {file.split(/[\\/]/).pop()} » est dans tes téléchargements.{" "}
+              <button type="button" className="link" onClick={() => void fetchApp()}>
+                Le montrer
+              </button>
+            </li>
+            <li>Ouvre Sideloadly et branche l’iPhone, comme la première fois. Glisse ce fichier dans sa fenêtre.</li>
+            <li>Garde le même identifiant Apple, puis clique sur « Start ». N’efface pas l’appli : ta musique téléchargée reste.</li>
+          </ol>
+        </div>
+      )}
       <Switch on={phones.open} label="Laisser mes appareils écouter" hint="Platine reste alors près de l’heure quand tu fermes sa fenêtre." change={(on) => void act(on ? "phone_open" : "phone_close")} />
       {phones.startup !== undefined && <Switch on={phones.startup} label="Démarrer Platine avec Windows" hint="Sans ouvrir sa fenêtre : ton iPhone peut écouter dès que le PC est allumé." change={(on) => void act("set_startup", { on })} />}
     </section>

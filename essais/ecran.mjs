@@ -5,6 +5,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createDecipheriv, createHash, createHmac } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,9 +53,19 @@ const host = spawn(exe("hebergeur"), [String(PORT + 400)], { stdio: ["ignore", "
 await new Promise((r) => host.stdout.once("data", r));
 const hosted = async (what = "etat") => (await fetch(`${HOST}/essai/${what}`, { method: "POST" })).json();
 
+// Le faux GitHub, pour les nouvelles versions. Au départ, il n'y a rien de plus récent.
+const { version } = require("../package.json");
+const news = { version, notes: ["Une chose"], files: { "Platine-setup.exe": "un installateur", "Platine.ipa": "une appli" } };
+const github = createServer((r, a) => {
+  const at = `http://127.0.0.1:${github.address().port}`;
+  const asset = (name) => ({ name, size: news.files[name].length, digest: "sha256:" + createHash("sha256").update(news.files[name]).digest("hex"), browser_download_url: `${at}/v${news.version}/${name}` });
+  a.end(r.url === "/latest" ? JSON.stringify({ tag_name: "v" + news.version, body: news.notes.map((n) => "- " + n).join("\n"), assets: Object.keys(news.files).map(asset) }) : news.files[r.url.split("/").pop()]);
+});
+await new Promise((r) => github.listen(0, "127.0.0.1", r));
+
 let bench;
 async function startBench() {
-  bench = spawn(exe("banc"), [String(PORT), join(home, "donnees"), process.env.ECRAN ?? "dist", music], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, HEBERGEUR: HOST } });
+  bench = spawn(exe("banc"), [String(PORT), join(home, "donnees"), process.env.ECRAN ?? "dist", music], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, HEBERGEUR: HOST, NOUVELLES: `http://127.0.0.1:${github.address().port}/latest` } });
   await new Promise((r) => bench.stdout.once("data", r));
 }
 await startBench();
@@ -110,6 +121,9 @@ async function drag(from, to, where) {
   await page.mouse.up();
   await page.waitForSelector(`${where} .tracks:not(.dragging)`);
 }
+
+/** Parle au cœur, sans passer par l'écran. */
+const call = async (name, args = {}) => (await (await fetch(`http://127.0.0.1:${PORT}/commande/${name}`, { method: "POST", body: JSON.stringify(args) })).json()).ok;
 
 let failed = 0;
 async function test(name, job) {
@@ -325,6 +339,9 @@ await test("un fichier disparu se saute", async () => {
 });
 
 await test("un disque débranché arrête la musique au bout de trois", async () => {
+  // Une page neuve : le navigateur garde cinq minutes en mémoire ce qu'il vient de jouer.
+  await page.reload();
+  await page.waitForSelector("nav");
   renameSync(music, music + "-parti");
   await open("Jardin d'hiver");
   await page.click('role=button[name="Tout lire"]');
@@ -470,7 +487,6 @@ await test("une longue liste reste entière quand on y revient", async () => {
   const many = join(home, "Beaucoup");
   mkdirSync(many);
   for (let i = 1; i <= 150; i++) copyFileSync(join("coeur", "tests", "sons", "nu.opus"), join(many, `Zoé - Longue liste ${String(i).padStart(3, "0")}.opus`));
-  const call = async (name, args = {}) => (await (await fetch(`http://127.0.0.1:${PORT}/commande/${name}`, { method: "POST", body: JSON.stringify(args) })).json()).ok;
   await call("add_folder", { path: many });
   await until("la lecture du dossier", async () => !(await call("scan_status")).running, 20000);
   const ids = (await call("library")).tracks.filter((t) => t.artist === "Zoé").sort((a, b) => a.title.localeCompare(b.title)).map((t) => t.id);
@@ -563,6 +579,34 @@ await test("ce que fait l'iPhone se voit sur le PC", async () => {
   await until("le favori arrive", async () => (await listed()).includes("Lierre") || (await listed()), 8000);
   same((await ask("POST", "/commande/set_favorite", JSON.stringify({ id: t.id, on: false }))).status, 200);
   await until("et repart", async () => JSON.stringify(await listed()) === JSON.stringify(before) || (await listed()), 8000);
+});
+
+await test("une nouvelle version s'annonce, et s'installe quand on veut", async () => {
+  const box = page.locator('section[aria-label="Mises à jour"]');
+  await nav("Réglages");
+  await box.locator(`text=Platine ${version} est à jour.`).waitFor();
+  same(await box.locator("li").allTextContents(), ["Une chose"]);
+  same(await page.locator("text=Mettre à jour iPhone").count(), 0);
+  Object.assign(news, { version: "99.0.0", notes: ["Les liens `YouTube`", "Suis [ces étapes](https://exemple.fr/)"] });
+  await box.getByRole("button", { name: "Vérifier" }).click();
+  await box.locator("text=Platine 99.0.0 est prêt.").waitFor();
+  same(await box.locator("li").allTextContents(), ["Les liens YouTube", "Suis ces étapes"]);
+  await box.locator("text=Mettre à jour Platine tout seul").click();
+  await until("le réglage est retenu", async () => (await (await fetch(`http://127.0.0.1:${PORT}/commande/update`, { method: "POST", body: "{}" })).json()).ok.auto === false);
+  await box.locator("text=Mettre à jour Platine tout seul").click();
+  // L'iPhone, lui, a besoin d'un coup de main.
+  await page.click('role=button[name="Mettre à jour iPhone de Nora"]');
+  await page.waitForSelector("text=« Platine-99.0.0.ipa » est dans tes téléchargements.");
+  // Ailleurs dans Platine, un message suffit. Et il ne revient pas sans cesse.
+  await call("set_note", { key: "version", value: "0.0.1" });
+  await page.reload();
+  await toast(`Platine ${version} est installé`).catch(() => toast("Platine 99.0.0 est prêt"));
+  await toast("Platine 99.0.0 est prêt");
+  const asked = page.waitForResponse((r) => r.url().endsWith("/commande/update_install"));
+  await page.click('.toast >> role=button[name="Installer"]');
+  same(await (await asked).json(), { ok: null });
+  Object.assign(news, { version, notes: ["Une chose"] });
+  await call("update_look");
 });
 
 await test("se retrouve après une fermeture", async () => {
@@ -664,6 +708,7 @@ await test("un iPhone relié le reste, jusqu'à ce qu'on le retire", async () =>
 
 await browser.close();
 host.kill();
+github.close();
 bench.kill();
 await new Promise((r) => bench.once("exit", r));
 if (existsSync(home)) rmSync(home, { recursive: true, force: true, maxRetries: 5 });

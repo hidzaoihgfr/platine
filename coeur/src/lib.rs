@@ -5,6 +5,7 @@ mod error;
 mod library;
 mod media;
 mod names;
+mod news;
 mod osu;
 mod phone;
 mod pictures;
@@ -33,6 +34,7 @@ pub struct Core {
     scan: scan::Scan,
     phones: phone::Phones,
     web: web::Web,
+    news: news::News,
     vault: Box<dyn Vault>,
 }
 
@@ -72,7 +74,7 @@ impl Core {
         let db = db::open(&file)?;
         std::thread::spawn(move || drop(db::keep_copy(&file)));
         let phones = phone::Phones::load(&db)?;
-        let core = Arc::new(Self { db: Mutex::new(db), pictures: pictures::Pictures::new(dir.join("pochettes"))?, scan: Default::default(), phones, web: Default::default(), vault });
+        let core = Arc::new(Self { db: Mutex::new(db), pictures: pictures::Pictures::new(dir.join("pochettes"))?, scan: Default::default(), phones, web: Default::default(), news: Default::default(), vault });
         web::load(&core)?;
         Ok(core)
     }
@@ -93,6 +95,24 @@ impl Core {
     /// Vrai si Platine a de quoi faire sans sa fenêtre : servir des iPhone, ou tenir la copie en ligne à jour.
     pub fn stays(&self) -> bool {
         self.serves_phones() || web::is_on(self)
+    }
+
+    /// Se tient au courant des nouvelles versions de Platine. `mine` : celle-ci. `dir` : où ranger la suivante.
+    /// `page` : pour les essais, une autre page que celle du projet.
+    pub fn follow_news(self: &Arc<Self>, mine: &str, dir: &Path, page: Option<String>) {
+        news::follow(self, mine, dir, page);
+    }
+    /// La version suivante et son installateur, s'il est arrivé, et que la personne laisse Platine se mettre à jour tout seul.
+    pub fn next_version(&self, only_if_auto: bool) -> Option<(String, PathBuf)> {
+        (!only_if_auto || news::is_auto(self)).then(|| news::ready(self))?
+    }
+    /// Vrai si un son est en train d'arriver depuis un lien : ce n'est pas le moment de se relancer.
+    pub fn is_adding(&self) -> bool {
+        false
+    }
+    /// L'appli de l'iPhone, téléchargée dans ce dossier.
+    pub fn phone_app(&self, dir: &Path) -> Res<PathBuf> {
+        news::phone_app(self, dir)
     }
 
     /// Rouvre la porte aux iPhone déjà autorisés, si elle était ouverte.
@@ -156,6 +176,12 @@ impl Core {
             "web_link" => done(web::link(self, &arg::<String>(args, "id")?, &arg::<String>(args, "secret")?)?),
             "web_pause" => done(web::pause(self, arg(args, "on")?)?),
             "web_forget" => json!(web::forget(self)?),
+            "update" => news::status(self),
+            "update_look" => {
+                news::look(self)?;
+                news::status(self)
+            }
+            "update_auto" => done(library::set_note(self, "updates", &library::Note(json!(arg::<bool>(args, "on")?)))?),
             "is_there" => json!(self.path_of(arg(args, "id")?)?.is_file()),
             _ => return Err(Error(format!("Demande inconnue : « {name} »."))),
         })

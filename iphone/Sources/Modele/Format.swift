@@ -20,6 +20,16 @@ func total(_ seconds: Double) -> String {
     return min < 60 ? "\(min) min" : "\(number(min / 60)) h \(min % 60 < 10 ? "0" : "")\(min % 60)"
 }
 
+/// « 0.10.0 » vient après « 0.9.3 ». Un numéro que l'on ne comprend pas n'est jamais plus récent.
+func newer(_ a: String, _ b: String) -> Bool {
+    func parts(_ v: String) -> [Int]? {
+        let p = v.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
+        return p.count == 3 && !p.contains(nil) ? p.compactMap { $0 } : nil
+    }
+    guard let x = parts(a), let y = parts(b) else { return false }
+    return y.lexicographicallyPrecedes(x)
+}
+
 func number(_ n: Int) -> String { n.formatted(.number.locale(french)) }
 
 /// « 1 titre », « 1 204 titres ».

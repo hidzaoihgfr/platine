@@ -63,6 +63,9 @@ final class Link: ObservableObject {
     private(set) var searched = false
     private let monitor = NWPathMonitor()
 
+    /// La version de cette appli. Le PC la retient, pour savoir s'il en existe une plus récente.
+    nonisolated static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+
     private nonisolated static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.urlCache = nil
@@ -396,6 +399,7 @@ final class Link: ObservableObject {
         guard let url = signed(method, path, body) else { throw Trouble.away }
         var r = URLRequest(url: url)
         r.httpMethod = method
+        r.setValue(Link.version, forHTTPHeaderField: "Platine")
         if !body.isEmpty {
             r.httpBody = body
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")

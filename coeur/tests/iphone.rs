@@ -253,6 +253,24 @@ fn changes_things() {
     }
 }
 
+/// L'iPhone dit sa version ; le PC et lui savent alors s'il en existe une plus récente.
+#[test]
+fn says_which_version_it_runs() {
+    let pc = Pc::new();
+    let p = pc.phone();
+    let d = || pc.call("phone", json!({}))["devices"][0].clone();
+    assert_eq!((&d()["app"], &d()["old"]), (&Value::Null, &json!(false)), "rien de plus récent n'est connu");
+    let piece = json!({ "url": "https://x/", "size": 1, "digest": "00" });
+    pc.call("set_note", json!({ "key": "news", "value": { "version": "0.4.0", "notes": [], "setup": null, "phone": piece } }));
+    pc.core.follow_news("0.4.0", &std::env::temp_dir(), Some("http://127.0.0.1:1/latest".into()));
+    assert_eq!(d()["old"], true, "les premières ne disaient pas leur numéro");
+    assert_eq!(p.get("/bibliotheque", &[]).json()["app"], "0.4.0");
+    p.get("/bibliotheque", &[("Platine", "0.3.9")]);
+    assert_eq!((&d()["app"], &d()["old"]), (&json!("0.3.9"), &json!(true)));
+    p.get("/bibliotheque", &[("Platine", "0.4.0")]);
+    assert_eq!((&d()["app"], &d()["old"]), (&json!("0.4.0"), &json!(false)));
+}
+
 #[test]
 fn strangers_stay_out() {
     let pc = Pc::new();

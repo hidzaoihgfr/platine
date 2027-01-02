@@ -42,6 +42,23 @@ struct PcScreen: View {
             .glass(28)
             .padding(.top, 18)
 
+            if let next = store.next {
+                // Apple ne laisse pas une appli installée ainsi se remplacer toute seule.
+                HStack(alignment: .top, spacing: 14) {
+                    Image(systemName: "arrow.down.circle").font(.title2.weight(.medium)).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Platine \(next) est prêt").font(.callout.weight(.semibold))
+                        Text("Sur ton PC, ouvre Platine puis Réglages, et touche « Mettre à jour » à côté du nom de cet iPhone.").font(.subheadline).foregroundStyle(Color.soft)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(16)
+                .glass(24)
+                .padding(.top, 14)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("nouvelle version")
+            }
+
             VStack(spacing: 0) {
                 fact("Musique", store.known ? "\(count(store.index.byId.count, "titre")), \(count(store.index.albums.count, "album"))" : "–")
                 Divider().overlay(.white.opacity(0.06))
@@ -49,7 +66,7 @@ struct PcScreen: View {
                 Divider().overlay(.white.opacity(0.06))
                 fact("Hors de chez toi", link.pass == nil ? "pas encore en ligne" : "\(count(store.index.byId.values.filter { $0.web != nil }.count, "titre")) en ligne")
                 Divider().overlay(.white.opacity(0.06))
-                fact("Platine", Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+                fact("Platine", Link.version)
             }
             .padding(.horizontal, 16).padding(.vertical, 4)
             .glass(24)

@@ -43,6 +43,8 @@ struct Library: Codable, Equatable {
     var web: String? = nil
     /// Pour la copie en ligne : quand le PC l'a faite, en millisecondes.
     var at: Int? = nil
+    /// La dernière version de l'appli iPhone. C'est le PC qui se tient au courant.
+    var app: String? = nil
 }
 
 struct Album: Identifiable, Equatable {

@@ -9,6 +9,7 @@ import { QueuePanel } from "./components/QueuePanel";
 import { Sidebar, TitleBar } from "./components/Shell";
 import { isTauri, message } from "./lib/ipc";
 import { artistName } from "./lib/library";
+import { followNews } from "./lib/news";
 import { next, position, previous, restore, seek, setVolume, toggle, useCurrent, usePlayer } from "./lib/player";
 import { addFolder, back, go, here, load, rescan, restoreHabits, routeKey, toast, useApp, useNarrow, visit, watch } from "./lib/store";
 import { LibraryPage } from "./pages/Library";
@@ -44,6 +45,7 @@ async function open() {
     await Promise.all([load(), restoreHabits()]);
     await restore();
     watch();
+    followNews().catch(() => {});
     if (useApp.getState().folders.length) await rescan();
   } catch (e) {
     useApp.setState({ ready: true });

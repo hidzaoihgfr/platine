@@ -114,7 +114,7 @@ pub fn read(core: &Core) -> Res<Library> {
 /// `at` : pour la copie en ligne, le moment où elle a été faite. L'iPhone sait peut-être déjà plus récent.
 pub fn for_phone(core: &Core, at: Option<i64>) -> Res<String> {
     let l = read(core)?;
-    Ok(serde_json::to_string(&serde_json::json!({ "tracks": l.tracks, "playlists": l.playlists, "web": crate::web::tag(core), "at": at }))?)
+    Ok(serde_json::to_string(&serde_json::json!({ "tracks": l.tracks, "playlists": l.playlists, "web": crate::web::tag(core), "at": at, "app": core.news.phone() }))?)
 }
 
 /// L'endroit que désigne un chemin, quelle que soit la façon de l'écrire : un nom court (« RUNNER~1 »), un lien

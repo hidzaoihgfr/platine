@@ -4,6 +4,8 @@
 mod b2;
 mod s3;
 
+pub use s3::agent;
+
 use crate::{error::Res, library, now, phone, proof, tags, Core, Error};
 use parking_lot::Mutex;
 use rusqlite::{params, OptionalExtension};

@@ -2,6 +2,7 @@
 //! Il ne fait pas partie de l'application.
 //! Usage : banc <port> <dossier des données> <dossier de l'écran> [dossier proposé par « Choisir un dossier »]
 //! Avec HEBERGEUR=<adresse>, la musique en ligne va chez ce faux hébergeur (voir `hebergeur.rs`).
+//! Avec NOUVELLES=<adresse>, les nouvelles versions viennent de cette page.
 use coeur::Core;
 use serde_json::{json, Value};
 use std::{
@@ -27,6 +28,11 @@ fn main() {
     }
     core.resume_phones().unwrap();
     core.resume_web(Box::new(|| None));
+    if let Ok(page) = std::env::var("NOUVELLES") {
+        let mine: Value = serde_json::from_str(include_str!("../../package.json")).unwrap();
+        core.follow_news(mine["version"].as_str().unwrap(), Path::new(data), Some(page));
+    }
+    let home = Arc::new(Path::new(data).to_path_buf());
     // Les mêmes interdits que dans l'application, à ceci près que la musique arrive ici par la même adresse.
     let conf: Value = serde_json::from_str(&fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../src-tauri/tauri.conf.json")).unwrap_or_default()).unwrap_or_default();
     let policy = Arc::new(conf["app"]["security"]["csp"].as_str().unwrap_or("default-src 'self'").replace("musique:", "'self'"));
@@ -34,10 +40,10 @@ fn main() {
     println!("prêt");
     let workers: Vec<_> = (0..8)
         .map(|_| {
-            let (server, core, screen, pick, policy) = (server.clone(), core.clone(), screen.clone(), pick.clone(), policy.clone());
+            let (server, core, screen, pick, policy, home) = (server.clone(), core.clone(), screen.clone(), pick.clone(), policy.clone(), home.clone());
             std::thread::spawn(move || {
                 while let Ok(r) = server.recv() {
-                    answer(r, &core, &screen, pick.as_deref(), &policy);
+                    answer(r, &core, &screen, pick.as_deref(), &policy, &home);
                 }
             })
         })
@@ -45,7 +51,7 @@ fn main() {
     workers.into_iter().for_each(|w| w.join().unwrap());
 }
 
-fn answer(mut r: Request, core: &Arc<Core>, screen: &str, pick: Option<&str>, policy: &str) {
+fn answer(mut r: Request, core: &Arc<Core>, screen: &str, pick: Option<&str>, policy: &str, home: &Path) {
     let url = r.url().split('?').next().unwrap().to_string();
     let head = |k: &str, v: &str| Header::from_bytes(k, v).unwrap();
     if let (Some(name), Method::Post) = (url.strip_prefix("/commande/"), r.method()) {
@@ -63,6 +69,9 @@ fn answer(mut r: Request, core: &Arc<Core>, screen: &str, pick: Option<&str>, po
             "set_startup" => Ok(json!(STARTUP.store(args["on"] == true, Relaxed))),
             "phone_allow" => Ok(json!(ALLOWED.store(true, Relaxed))),
             "phone_help" | "web_open" => Ok(Value::Null),
+            // Ici, rien ne s'installe : l'essai vérifie seulement que la demande arrive, avec un fichier prêt.
+            "update_install" => core.next_version(false).map(|_| Value::Null).ok_or_else(|| coeur::Error("rien à installer".into())),
+            "phone_app" => core.phone_app(home).map(|f| json!(f)),
             _ => core.call(name, &args),
         };
         let body = match result {

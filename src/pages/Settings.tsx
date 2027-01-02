@@ -1,4 +1,5 @@
 import { Folder, FolderPlus, FolderX, RefreshCw } from "lucide-react";
+import { NewsBox } from "../components/NewsBox";
 import { DevicesBox, PhoneBox, usePhones } from "../components/PhoneBox";
 import { ScanBar } from "../components/ScanBar";
 import { Button, Page } from "../components/ui";
@@ -7,7 +8,6 @@ import { count, total } from "../lib/format";
 import { message } from "../lib/ipc";
 import { pickFolder, removeFolder, rescan, toast, useApp } from "../lib/store";
 import type { Folder as FolderType } from "../lib/types";
-import { version } from "../../package.json";
 
 const KEYS: [string, string][] = [
   ["Espace", "Lire ou mettre en pause"],
@@ -87,6 +87,7 @@ export function SettingsPage() {
             <p className="faint">Tes fichiers sont seulement lus, jamais modifiés.</p>
           </section>
           {phones && phones.devices.length > 0 && <DevicesBox phones={phones} act={act} />}
+          <NewsBox />
           <section className="glass box">
             <h2>Au clavier</h2>
             <dl className="keys">
@@ -97,7 +98,7 @@ export function SettingsPage() {
                 </div>
               ))}
             </dl>
-            <p className="faint">Les touches de musique du clavier marchent aussi. Platine {version}</p>
+            <p className="faint">Les touches de musique du clavier marchent aussi.</p>
           </section>
         </div>
       </div>

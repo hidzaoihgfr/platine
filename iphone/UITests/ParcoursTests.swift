@@ -160,6 +160,14 @@ final class ParcoursTests: XCTestCase {
         usleep(900_000)
         photo("5-lecture")
         until("le favori arrive sur le PC") { ((try? self.tracks()) ?? []).contains { $0["title"] as? String == "Spirale" && $0["favorite"] is Int } }
+        // Le moteur de son d'iOS redémarre, ce qui arrive parfois : la musique reprend au même endroit.
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("app.musique.iphone.panne" as CFString), nil, nil, true)
+        usleep(1_500_000)
+        let after = bar.value as? String ?? ""
+        until("la musique repart, au même endroit") {
+            let v = bar.value as? String ?? ""
+            return v != after && !v.hasPrefix("0:0") && self.app.buttons["lire grand"].label == "Pause"
+        }
         app.buttons["lire grand"].tap()
         tap("Fermer le lecteur")
 
@@ -205,6 +213,19 @@ final class ParcoursTests: XCTestCase {
         see(button("Actualiser ma musique"))
         print("MESURE|PC retrouvé en \(String(format: "%.1f", Date().timeIntervalSince(back))) s, sans rien toucher")
 
+        // Une version plus récente existe : le PC l'apprend, et l'iPhone le dit.
+        let mine = try XCTUnwrap(((try pc("phone") as? [String: Any])?["devices"] as? [[String: Any]])?.last?["app"] as? String, "l'iPhone dit sa version")
+        XCTAssertEqual(mine.split(separator: ".").count, 3, mine)
+        XCTAssertFalse(any("nouvelle version").exists)
+        publish("99.0.0")
+        try pc("update_look")
+        tap("Actualiser ma musique")
+        see(any("nouvelle version"))
+        photo("10-nouvelle-version")
+        XCTAssertEqual(((try pc("phone") as? [String: Any])?["devices"] as? [[String: Any]])?.last?["old"] as? Bool, true)
+        publish("0.0.1")
+        try pc("update_look")
+
         // Fermée puis rouverte, l'appli se retrouve comme on l'a laissée.
         app.terminate()
         app.launchArguments = []
@@ -212,6 +233,15 @@ final class ParcoursTests: XCTestCase {
         see(album)
         XCTAssertTrue(any("petit lecteur").waitForExistence(timeout: 10))
         XCTAssertFalse(isPlaying, "la musique ne démarre pas toute seule")
+    }
+
+    /// Le faux GitHub annonce ce numéro.
+    private func publish(_ version: String) {
+        var r = URLRequest(url: URL(string: "http://127.0.0.1:4970/\(version)")!)
+        r.httpMethod = "POST"
+        let done = expectation(description: version)
+        URLSession.shared.dataTask(with: r) { _, _, _ in done.fulfill() }.resume()
+        wait(for: [done], timeout: 15)
     }
 
     // MARK: Hors de chez soi

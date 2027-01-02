@@ -15,14 +15,16 @@ if [ "$1" != logique ]; then
   # Le vrai serveur du PC, avec une petite bibliothèque inventée.
   home=$(mktemp -d)
   target/debug/examples/musique "$home/Musique"
-  HEBERGEUR=http://127.0.0.1:4950 target/debug/examples/banc 4990 "$home/donnees" dist "$home/Musique" > /dev/null &
+  # Le faux GitHub, pour les nouvelles versions.
+  python3 essais/temoin.py versions 4970 > /dev/null 2>&1 &
+  HEBERGEUR=http://127.0.0.1:4950 NOUVELLES=http://127.0.0.1:4970/latest target/debug/examples/banc 4990 "$home/donnees" dist "$home/Musique" > /dev/null &
   # Entre l'iPhone et le PC, quelqu'un qui note ce qui passe.
   python3 essais/temoin.py 4600 4533 > temoin.txt 2>&1 &
   # Et quelqu'un qui note ce qui occupe le Mac.
   python3 essais/temoin.py machine > machine.txt 2>&1 &
   # Le faux Backblaze, pour la musique en ligne.
   target/debug/examples/hebergeur 4950 > /dev/null &
-  trap 'kill %1 %2 %3 %4 2>/dev/null' EXIT
+  trap 'kill %1 %2 %3 %4 %5 2>/dev/null' EXIT
   sleep 1
   curl -s -d "{\"path\":\"$home/Musique\"}" http://127.0.0.1:4990/commande/add_folder
   echo

@@ -47,6 +47,8 @@ final class Store: ObservableObject {
     @Published private(set) var known = false
     /// La dernière fois que le PC a tout donné.
     @Published private(set) var synced: Date?
+    /// Une version de Platine plus récente que celle-ci attend d'être installée.
+    @Published private(set) var next: String?
 
     /// Une playlist créée loin du PC vient de recevoir son vrai numéro.
     var onRenumber: (Int, Int) -> Void = { _, _ in }
@@ -97,6 +99,8 @@ final class Store: ObservableObject {
     }
 
     private func rebuild() async {
+        let fresh = base.app.flatMap { newer($0, Link.version) ? $0 : nil }
+        if next != fresh { next = fresh }
         let here = Set(base.tracks.map { $0.id })
         there = here
         let all = base.tracks + extras().filter { !here.contains($0.id) }
@@ -210,6 +214,8 @@ final class Store: ObservableObject {
                 do {
                     let (name, args) = c.order
                     let answer = try await link.order(name, args)
+                    // Relié à un autre PC pendant ce temps : ces changements ne comptent plus.
+                    guard changes.first == c else { return }
                     changes.removeFirst()
                     if case let .create(list, name, tracks, at) = c, let id = answer as? Int {
                         changes = changes.map { $0.renumbered(list, id) }
@@ -221,6 +227,7 @@ final class Store: ObservableObject {
                         continue
                     }
                 } catch let Trouble.said(why) {
+                    guard changes.first == c else { return }
                     // Refusé : la playlist n'existe plus, par exemple. Insister ne servirait à rien.
                     changes.removeFirst()
                     Disk.write(changes, "changements.json")

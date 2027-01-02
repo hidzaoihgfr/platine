@@ -9,7 +9,7 @@ use std::{
 };
 
 /// Les étapes de la base, dans l'ordre. Une étape déjà publiée ne se modifie plus : on en ajoute une.
-const STEPS: [&str; 3] = ["
+const STEPS: [&str; 4] = ["
 CREATE TABLE folders (path TEXT PRIMARY KEY, added INTEGER NOT NULL);
 CREATE TABLE tracks (
   id INTEGER PRIMARY KEY,
@@ -53,6 +53,8 @@ CREATE TABLE web (                     -- ce qui est en ligne
   track INTEGER UNIQUE REFERENCES tracks(id) ON DELETE SET NULL
 );
 ALTER TABLE devices ADD COLUMN web BLOB; -- la clé de cet iPhone pour lire la copie en ligne
+", "
+ALTER TABLE devices ADD COLUMN app TEXT; -- la version de Platine sur cet iPhone ; les premières ne la disaient pas
 "];
 
 pub fn open(file: &Path) -> Res<Connection> {

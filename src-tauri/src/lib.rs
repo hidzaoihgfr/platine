@@ -7,6 +7,8 @@ mod startup;
 mod system;
 mod tray;
 #[cfg(windows)]
+mod update;
+#[cfg(windows)]
 mod vault;
 mod window;
 
@@ -68,6 +70,22 @@ fn answer(app: &AppHandle, core: &Arc<Core>, name: &str, args: &Value) -> Result
         "phone_allow" => firewall::allow().map(|()| Value::Null),
         #[cfg(windows)]
         "set_startup" => startup::set(args["on"] == true).map(|()| Value::Null).map_err(|_| "Windows refuse de changer ce réglage.".into()),
+        // La personne ne veut pas attendre : Platine se ferme, et revient neuf.
+        #[cfg(windows)]
+        "update_install" => {
+            if !update::install(core, update::How::Shown) {
+                return Err("La nouvelle version n'est pas encore prête. Réessaie dans un instant.".into());
+            }
+            app.exit(0);
+            Ok(Value::Null)
+        }
+        // L'appli de l'iPhone : rangée dans les téléchargements, puis montrée, à glisser dans l'outil qui la signe.
+        "phone_app" => {
+            let dir = app.path().download_dir().map_err(|_| "Le dossier des téléchargements est introuvable.")?;
+            let file = core.phone_app(&dir).map_err(|e| e.0)?;
+            let _ = tauri_plugin_opener::reveal_item_in_dir(&file);
+            Ok(json!(file))
+        }
         // Comment installer l'appli sur l'iPhone : la marche à suivre est sur la page du projet.
         "phone_help" => tauri_plugin_opener::open_url("https://github.com/hidzaoihgfr/platine#sur-liphone", None::<&str>).map(|()| Value::Null).map_err(|_| "Le navigateur ne s'ouvre pas.".into()),
         // Les pages de l'hébergeur, dans le navigateur de la personne.
@@ -174,7 +192,15 @@ pub fn run() {
                 let _ = core.resume_phones();
                 core.resume_web(brake);
                 #[cfg(windows)]
-                stay_awake(core.clone());
+                let page = update::page();
+                #[cfg(not(windows))]
+                let page = None;
+                core.follow_news(&app.package_info().version.to_string(), &dir, page);
+                #[cfg(windows)]
+                {
+                    stay_awake(core.clone());
+                    update::watch(app.handle().clone(), core.clone());
+                }
             }
             app.manage(Library(library));
             let stays = stays(app.handle());
@@ -193,10 +219,14 @@ pub fn run() {
         .expect("Platine ne peut pas s'ouvrir")
         .run(|app, event| {
             // La dernière fenêtre se ferme, mais l'iPhone écoute encore peut-être, ou de la musique part en ligne.
-            if let RunEvent::ExitRequested { code: None, api, .. } = event {
+            if let RunEvent::ExitRequested { code: None, api, .. } = &event {
                 if stays(app) {
                     api.prevent_exit();
                 }
+            }
+            #[cfg(windows)]
+            if let (RunEvent::Exit, Ok(core)) = (&event, &app.state::<Library>().0) {
+                update::leaving(core);
             }
         });
 }

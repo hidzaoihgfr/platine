@@ -4,6 +4,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, createHmac } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -375,8 +376,88 @@ await test("sans rien à faire, fermer ferme vraiment", async () => {
 // La suite se passe du faux hébergeur.
 delete process.env.PLATINE_HEBERGEUR;
 host.kill();
+
+/* ---------- Les nouvelles versions ---------- */
+
+const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+const ENTRY = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Platine";
+const entry = () => ps(`(Get-ItemProperty '${ENTRY}' -ErrorAction SilentlyContinue).DisplayVersion`);
+/** L'installateur écrit le numéro à la toute fin : un faux numéro dit s'il est passé, et jusqu'au bout. */
+const mark = () => ps(`Set-ItemProperty '${ENTRY}' DisplayVersion '0.0.1'`);
+const running = () => ps("(Get-Process platine -ErrorAction SilentlyContinue).Id");
+if (setup) {
+  // Un faux GitHub propose l'installateur que l'on vient de fabriquer, sous un numéro plus grand.
+  const bytes = readFileSync(setup);
+  const github = createServer((r, a) => {
+    const url = `http://127.0.0.1:${github.address().port}/v99.0.0/Platine-setup.exe`;
+    const assets = [{ name: "Platine-setup.exe", size: bytes.length, digest: "sha256:" + createHash("sha256").update(bytes).digest("hex"), browser_download_url: url }];
+    a.end(r.url === "/latest" ? JSON.stringify({ tag_name: "v99.0.0", body: "- Une chose", assets }) : bytes);
+  });
+  await new Promise((r) => github.listen(0, "127.0.0.1", r));
+  process.env.PLATINE_VERSIONS = `http://127.0.0.1:${github.address().port}/latest`;
+
+  await test("une nouvelle version s'installe quand on le demande, et Platine revient", async () => {
+    mark();
+    await start();
+    await page.waitForSelector(".toast >> text=Platine 99.0.0 est prêt", { timeout: 50000 });
+    photo("version");
+    const before = running(), t = Date.now();
+    await page.click('.toast >> role=button[name="Installer"]');
+    await until("il se ferme", async () => ended !== null, 15000);
+    const code = ended;
+    ended = null;
+    await seize();
+    const took = ((Date.now() - t) / 1000).toFixed(1);
+    await page.waitForSelector("text=6 albums", { timeout: 20000 });
+    await until("la fenêtre se montre", () => win("is_visible"));
+    if (code !== 0 || entry() !== version || running() === before) throw new Error(`code ${code}, ${entry()}, ${before} puis ${running()}`);
+    return `revenu en ${took} s`;
+  });
+  await test("fenêtre fermée, elle s'installe toute seule, et l'iPhone retrouve la musique", async () => {
+    ps("Stop-Process -Name platine -Force");
+    await wait(1500);
+    mark();
+    await start();
+    await core("phone_open");
+    await until("elle est prête", async () => (await core("update")).ready, 30000);
+    const before = running();
+    await page.click('role=button[name="Fermer"]');
+    await until("Platine se remplace", async () => ended !== null, 60000);
+    await until("l'iPhone écoute de nouveau", () => listens().then(() => true, (e) => e.message), 30000);
+    const windows = ps("@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count");
+    if (entry() !== version || running() === before || windows !== "0") throw new Error(`${entry()}, ${before} puis ${running()}, ${windows} fenêtre(s)`);
+    ps("Stop-Process -Name platine -Force");
+    await wait(1500);
+    ended = null;
+  });
+  await test("une installation qui n'aboutit pas ne se répète pas sans fin", async () => {
+    // Deux essais déjà, et le numéro n'a pas changé : Platine n'insiste plus de lui-même.
+    mark();
+    await start();
+    await core("phone_close");
+    await until("elle est prête", async () => (await core("update")).ready, 30000);
+    await page.click('role=button[name="Fermer"]');
+    await until("il se ferme", async () => ended !== null, 15000);
+    await wait(8000);
+    if (entry() !== "0.0.1") throw new Error("installée une troisième fois");
+    ended = null;
+  });
+  await test("en quittant, elle s'installe sans rien rouvrir", async () => {
+    await start();
+    await core("set_note", { key: "update_tried", value: null });
+    await until("elle est prête", async () => (await core("update")).ready, 30000);
+    await page.click('role=button[name="Fermer"]');
+    await until("il se ferme", async () => ended !== null, 15000);
+    await until("elle s'installe", async () => entry() === version || entry(), 30000);
+    await wait(3000);
+    if (running() !== "") throw new Error("Platine s'est rouvert");
+    ended = null;
+  });
+  delete process.env.PLATINE_VERSIONS;
+  github.close();
+}
+
 if (setup) await test("la mise à jour depuis la toute première version", async () => {
-  const entry = () => ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Platine' -ErrorAction SilentlyContinue).DisplayVersion");
   // Désinstaller enlève le programme, et laisse la bibliothèque.
   execFileSync(join(dirname(exe), "uninstall.exe"), ["/S"]);
   await until("désinstallée", async () => (!existsSync(exe) && entry() === "") || "elle est encore là", 30000);
@@ -409,7 +490,6 @@ if (setup) await test("la mise à jour depuis la toute première version", async
   });
   await page.click('nav >> role=button[name="Réglages"]');
   await page.waitForSelector('role=button[name="Afficher le QR code"]');
-  const { version } = JSON.parse(readFileSync("package.json", "utf8"));
   if (before !== "0.1.0" || entry() !== version) throw new Error(`${before} puis ${entry()}, au lieu de ${version}`);
   photo("miseajour");
   return `${before} puis ${entry()}, ${old.tracks.length} titres, favori et playlist gardés`;

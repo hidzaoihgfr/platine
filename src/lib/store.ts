@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { call, message, write, written } from "./ipc";
 import { build, type AlbumSort, type Index, type TrackSort } from "./library";
-import type { Aside, Folder, Library, Playlist, Route, ScanStatus } from "./types";
+import type { Aside, Folder, Library, News, Playlist, Route, ScanStatus } from "./types";
 
 export interface MenuItem {
   label: string;
@@ -43,6 +43,7 @@ interface App {
   /** Morceau → date d'ajout aux favoris. */
   favorites: Map<number, number>;
   scan: ScanStatus | null;
+  news: News | null;
   /** Le chemin parcouru ; la page affichée est la dernière. */
   routes: Route[];
   query: string;
@@ -67,6 +68,7 @@ export const useApp = create<App>(() => ({
   playlists: [],
   favorites: new Map(),
   scan: null,
+  news: null,
   routes: [{ page: "library" }],
   query: "",
   searching: 0,

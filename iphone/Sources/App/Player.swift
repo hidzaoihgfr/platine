@@ -57,7 +57,7 @@ final class Player: NSObject, ObservableObject {
     private let notices: Notices
 
     /// Le premier joue, le second attend derrière lui : les albums s'enchaînent sans blanc.
-    private let deck = AVQueuePlayer()
+    private var deck = AVQueuePlayer()
     private struct Loaded {
         let key: Int
         let item: AVPlayerItem
@@ -94,17 +94,33 @@ final class Player: NSObject, ObservableObject {
         self.covers = covers
         self.notices = notices
         super.init()
+        wire()
+        listen()
+        obeyKeys()
+    }
+
+    /// Branche la platine.
+    private func wire() {
         deck.actionAtItemEnd = .advance
         ticker = deck.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] t in
             MainActor.assumeIsolated { self?.tick(t.seconds) }
         }
-        watches.append(deck.observe(\.timeControlStatus) { [weak self] _, _ in
+        watches = [deck.observe(\.timeControlStatus) { [weak self] _, _ in
             Task { @MainActor in self?.look() }
-        })
-        listen()
-        obeyKeys()
+        }]
         // La musique continue écran verrouillé, et même avec le bouton « silence ».
         Player.sound.async { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio) }
+    }
+
+    /// iOS redémarre parfois tout son moteur de son. L'ancienne platine ne jouerait alors plus jamais : il en faut une neuve.
+    private func rewire() {
+        let (wanted, at) = (playing, time.position)
+        stop()
+        ticker.map(deck.removeTimeObserver)
+        deck = AVQueuePlayer()
+        wire()
+        trace("platine neuve")
+        if wanted, queue.now != nil { start(at: at) }
     }
 
     // MARK: Ce qui joue
@@ -579,10 +595,13 @@ final class Player: NSObject, ObservableObject {
         on(AVAudioSession.routeChangeNotification) { [weak self] n in
             if n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue, self?.playing == true { self?.pause() }
         }
-        on(AVAudioSession.mediaServicesWereResetNotification) { [weak self] _ in
-            guard let self, queue.now != nil else { return }
-            stop()
-        }
+        on(AVAudioSession.mediaServicesWereResetNotification) { [weak self] _ in self?.rewire() }
+        #if DEBUG
+        // Les essais ne peuvent pas provoquer cette panne : ils la racontent.
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            DispatchQueue.main.async { NotificationCenter.default.post(name: AVAudioSession.mediaServicesWereResetNotification, object: nil) }
+        }, "app.musique.iphone.panne" as CFString, nil, .deliverImmediately)
+        #endif
         on(UIApplication.didEnterBackgroundNotification) { [weak self] _ in self?.remember() }
     }
 
