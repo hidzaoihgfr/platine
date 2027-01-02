@@ -16,7 +16,7 @@ fn main() {
     assert!(args.contains(&"--ignore-config".into()) && args[args.len() - 2] == "--", "{args:?}");
     if args.contains(&"--flat-playlist".into()) {
         for (id, title) in [("liste000001", "Solane - Mars en été (Clip officiel)"), ("liste000002", "Solane - Piscine vide"), ("privee00001", "[Private video]")] {
-            say(format!("ENTRÉE|{}", json!({ "id": id, "title": title })));
+            say(format!("PLATINE-LISTE|{}", json!({ "id": id, "title": title })));
         }
         return;
     }
@@ -37,15 +37,17 @@ fn main() {
         "liste000002" => ("Solane - Piscine vide", None, vec![], None),
         _ => ("Ana Corail - Neige d'avril: la suite? (Official Video) [4K]", None, vec![], None),
     };
-    say(format!("VIDÉO|{}", json!({ "title": title, "channel": "Une chaîne", "uploader": "Une chaîne", "track": track, "artist": null, "artists": artists, "album": album, "release_year": album.map(|_| 2024), "duration": 3.0 })));
+    if !id.starts_with("muette") {
+        say(format!("PLATINE-INFO|{}", json!({ "title": title, "channel": "Une chaîne", "uploader": "Une chaîne", "track": track, "artist": null, "artists": artists, "album": album, "release_year": album.map(|_| 2024), "duration": 3.0 })));
+    }
     let dir = after("-P").unwrap();
     let steps = if id.starts_with("lent") { 100 } else { 4 };
     for i in 0..=steps {
-        say(format!("PART|{}|NA|{}.5", i * 1000, steps * 1000));
+        say(format!("PLATINE-PART|{}|NA|{}.5", i * 1000, steps * 1000));
         sleep(Duration::from_millis(if steps > 4 { 100 } else { 15 }));
     }
     let to = Path::new(&dir).join("son.m4a");
     fs::write(&to, include_bytes!("../tests/liens/fragments.m4a")).unwrap();
     image::RgbImage::from_fn(1280, 720, |x, _| if (280..1000).contains(&x) { image::Rgb([40, 90, 200]) } else { image::Rgb([10, 10, 10]) }).save(Path::new(&dir).join("son.png")).unwrap();
-    say(format!("FICHIER|{}", json!(to)));
+    say(format!("PLATINE-FICHIER|{}", json!(to)));
 }

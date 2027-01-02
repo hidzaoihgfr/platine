@@ -473,7 +473,8 @@ if (setup) {
     if (job.step === "failed") {
       // YouTube se méfie des machines de GitHub : ce refus-là n'apprend rien. Un autre, si.
       if (!job.error.includes("se méfie")) throw new Error(job.error);
-      return `les outils marchent, mais YouTube refuse cette machine (${[...seen].join(", ")})`;
+      const size = ps(`[int]((Get-ChildItem '${join(data, "outils")}' -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)`);
+      return `les outils marchent (${size} Mo sur le disque), mais YouTube refuse cette machine (${[...seen].join(", ")})`;
     }
     const t = (await core("library")).tracks.find((t) => t.id === job.track);
     if (!t || t.kind !== "mp3" || t.duration < 600) throw new Error(JSON.stringify(t ?? job));

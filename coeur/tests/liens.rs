@@ -107,6 +107,14 @@ fn what_youtube_knows_is_used() {
     assert!(pc.music().join("YouTube/Nora Velin, Solane - Marée basse.mp3").is_file());
 }
 
+/// YouTube ne dit rien de la vidéo : le morceau a quand même un nom, et se retrouve.
+#[test]
+fn a_video_without_a_name() {
+    let pc = Pc::new().with_folder();
+    let t = pc.track(&pc.ended(pc.add("muette00001"))["track"]);
+    assert_eq!((&t["title"], &t["artist"]), (&json!("Vidéo muette00001"), &json!("")));
+}
+
 #[test]
 fn a_whole_list() {
     let pc = Pc::new().with_folder();

@@ -254,8 +254,8 @@ fn expand(core: &Arc<Core>, job: &Job, tools: &tools::Tools, list: &str) -> Resu
     core.links.step(job.id, Step::Looking, 0.0);
     let mut found = vec![];
     let many = MANY.to_string();
-    run(tools, core.links.dir(), &["--flat-playlist", "--playlist-end", &many, "--print", "ENTRÉE|%(.{id,title})j", "--", &format!("https://www.youtube.com/playlist?list={list}")], &job.stop, |line| {
-        if let Some(v) = line.strip_prefix("ENTRÉE|").and_then(|t| serde_json::from_str::<Value>(t).ok()) {
+    run(tools, core.links.dir(), &["--flat-playlist", "--playlist-end", &many, "--print", "PLATINE-LISTE|%(.{id,title})j", "--", &format!("https://www.youtube.com/playlist?list={list}")], &job.stop, |line| {
+        if let Some(v) = line.strip_prefix("PLATINE-LISTE|").and_then(|t| serde_json::from_str::<Value>(t).ok()) {
             if let Some(t @ Target::Video(_)) = v["id"].as_str().and_then(|id| what::parse(&format!("youtu.be/{id}"))) {
                 found.push((t, v["title"].as_str().map(what::clean)));
             }
@@ -285,20 +285,20 @@ fn bring(core: &Arc<Core>, job: &Job, tools: &tools::Tools, video: &str) -> Resu
         "--no-playlist", "--no-mtime", "--progress", "--newline", "--fixup", "never", "--write-thumbnail", "--max-filesize", "700M", "--match-filters", &limit,
         // Le son seul, dans le format qui se convertit le mieux ; à défaut, celui d'une petite vidéo.
         "-f", "ba[acodec^=mp4a.40.2][protocol^=http]/ba[acodec^=mp4a.40.2]/b[acodec^=mp4a.40.2][height<=?480]/ba[acodec^=mp4a]/b[acodec^=mp4a][height<=?480]/b[acodec^=mp4a]/ba[ext=m4a]/b[ext=mp4]/b[ext=m4a]",
-        "--progress-template", "download:PART|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s",
-        "--print", "before_dl:VIDÉO|%(.{title,channel,uploader,track,artist,artists,album,release_year,duration})j",
-        "--print", "after_move:FICHIER|%(filepath)j",
+        "--progress-template", "download:PLATINE-PART|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s",
+        "--print", "before_dl:PLATINE-INFO|%(.{title,channel,uploader,track,artist,artists,album,release_year,duration})j",
+        "--print", "after_move:PLATINE-FICHIER|%(filepath)j",
         "-P", &home, "-o", "son.%(ext)s", "--", &url,
     ];
     run(tools, links.dir(), &args, &job.stop, |line| {
-        if let Some(t) = line.strip_prefix("PART|") {
+        if let Some(t) = line.strip_prefix("PLATINE-PART|") {
             let n: Vec<f64> = t.split('|').map(|n| n.trim().parse().unwrap_or(0.0)).collect();
             let whole = n.iter().skip(1).copied().find(|w| *w > 0.0).unwrap_or(0.0);
             links.step(id, Step::Coming, if whole > 0.0 { (n[0] / whole) as f32 } else { 0.0 });
-        } else if let Some(v) = line.strip_prefix("VIDÉO|").and_then(|t| serde_json::from_str::<Value>(t).ok()) {
+        } else if let Some(v) = line.strip_prefix("PLATINE-INFO|").and_then(|t| serde_json::from_str::<Value>(t).ok()) {
             links.set(id, |j| j.title = Some(what::read(&v).title));
             about = v;
-        } else if let Some(Value::String(f)) = line.strip_prefix("FICHIER|").and_then(|t| serde_json::from_str(t).ok()) {
+        } else if let Some(Value::String(f)) = line.strip_prefix("PLATINE-FICHIER|").and_then(|t| serde_json::from_str(t).ok()) {
             file = Some(f.into());
         }
     })?;
@@ -306,7 +306,10 @@ fn bring(core: &Arc<Core>, job: &Job, tools: &tools::Tools, video: &str) -> Resu
         return Err(Trouble::Say("Platine ne prend ni les directs, ni les vidéos de plus de six heures.".into()));
     };
 
-    let (what, long) = (what::read(&about), about["duration"].as_f64().unwrap_or(0.0).max(1.0));
+    let (mut what, long) = (what::read(&about), about["duration"].as_f64().unwrap_or(0.0).max(1.0));
+    if what.title.is_empty() {
+        what.title = format!("Vidéo {video}");
+    }
     let mp3 = room.join("fini.mp3");
     sound::to_mp3(&file, &mp3, &mut |s| {
         links.step(id, Step::Turning, (s / long) as f32);
@@ -393,7 +396,8 @@ fn kill(child: &mut Child) {
 #[cfg(windows)]
 const NO_WINDOW: u32 = 0x0800_0000;
 
-/// Lance l'outil et écoute ce qu'il dit, ligne par ligne.
+/// Lance l'outil et écoute ce qu'il dit, ligne par ligne. Ce qui s'adresse à Platine commence par « PLATINE- », sans accent :
+/// ceux-là se perdent parfois en route, sous Windows.
 fn run(tools: &tools::Tools, dir: &Path, args: &[&str], stop: &AtomicBool, mut hear: impl FnMut(&str)) -> Result<(), Trouble> {
     let mut c = Command::new(&tools.reader);
     c.args(["--ignore-config", "--no-warnings", "--color", "never", "--encoding", "utf-8", "--socket-timeout", "20", "--retries", "4"]).arg("--cache-dir").arg(dir.join("outils").join("cache"));
