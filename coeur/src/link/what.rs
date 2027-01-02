@@ -137,7 +137,9 @@ pub fn file_name(w: &What) -> String {
     let whole = if w.artist.is_empty() { w.title.clone() } else { format!("{} - {}", w.artist.replace("; ", ", "), w.title) };
     let safe: String = whole.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c }).take(120).collect();
     let safe = safe.trim().trim_end_matches(['.', ' ']).to_string();
-    let reserved = ["con", "prn", "aux", "nul"].contains(&safe.to_lowercase().as_str()) || (safe.len() == 4 && ["com", "lpt"].contains(&&safe.to_lowercase()[..3]));
+    // « con », « com1 »… : Windows garde ces noms-là pour lui.
+    let low = safe.to_lowercase();
+    let reserved = ["con", "prn", "aux", "nul"].contains(&low.as_str()) || ["com", "lpt"].iter().any(|p| low.strip_prefix(p).is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit()));
     if safe.is_empty() || reserved { format!("Son {safe}").trim().to_string() } else { safe }
 }
 
@@ -145,6 +147,25 @@ pub fn file_name(w: &What) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// YouTube laisse écrire n'importe quoi dans un titre : aucun ne doit faire trébucher Platine, ni donner un fichier sans nom.
+    #[test]
+    fn any_title_at_all() {
+        let bits = ["(", ")", "[", "]", " - ", " – ", "|", " // ", "é", "É", "à", "l", "C", "com", "1", "🎵", "日本", "İ", "ß", "’", "\"", "/", "\\", ":", "?", ".", " ", "  ", "\u{200b}", "Official Video", "Clip officiel", "audio", "HD", "feat. ", "2021", "con", "\n", "\0", "【", "】"];
+        let mut x = 7u64;
+        let mut roll = |n: usize| {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (x >> 33) as usize % n
+        };
+        for _ in 0..200_000 {
+            let mut say = |most: usize| (0..roll(most)).map(|_| bits[roll(bits.len())]).collect::<String>();
+            let (title, channel, track) = (say(8), say(3), say(4));
+            let w = read(&json!({ "title": title, "channel": channel, "track": track, "artist": channel }));
+            let name = file_name(&w);
+            assert!(!name.is_empty() && name.chars().count() <= 130 && !name.ends_with(['.', ' ']) && !name.contains(['/', '\\', ':', '?', '"', '\n', '\0']), "{title:?} {channel:?} {track:?} : {name:?}");
+            assert!(title.trim().is_empty() || !w.title.is_empty() || !title.chars().any(char::is_alphanumeric), "{title:?} : {w:?}");
+        }
+    }
 
     #[test]
     fn links() {
