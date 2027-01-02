@@ -30,6 +30,8 @@ final class Link: ObservableObject {
         var name: String
         var hosts: [String]
         var port: Int
+        /// Le nom sous lequel ce PC connaît cet iPhone : perdu, il faudrait se relier de nouveau.
+        var device: String? = nil
     }
     enum State { case searching, connected, away, stranger }
     enum Source { case pc, web, none }
@@ -75,10 +77,15 @@ final class Link: ObservableObject {
     }()
 
     init() {
-        device = UserDefaults.standard.string(forKey: "appareil") ?? UUID().uuidString
+        var saved = Disk.read(PC.self, "pc.json")
+        device = saved?.device ?? UserDefaults.standard.string(forKey: "appareil") ?? UUID().uuidString
         UserDefaults.standard.set(device, forKey: "appareil")
+        if saved != nil, saved?.device == nil {
+            saved?.device = device
+            Disk.write(saved, "pc.json")
+        }
         key = Secrets.read(.pc)
-        pc = key == nil ? nil : Disk.read(PC.self, "pc.json")
+        pc = key == nil ? nil : saved
         pass = pc == nil ? nil : Secrets.read(.web).flatMap { try? JSONDecoder().decode(Pass.self, from: $0) }
         // En rentrant à la maison, le Wi-Fi revient : le PC aussi.
         var first = true
@@ -304,7 +311,7 @@ final class Link: ObservableObject {
         guard Secrets.write(k, .pc) else { throw Trouble.said("L’iPhone n’a pas pu garder la clé. Redémarre-le, puis recommence.") }
         key = k
         let hosts = [found.url.host ?? ""] + (i?.hosts ?? [])
-        let p = PC(id: found.hello.platine, name: w.name, hosts: hosts.reduce(into: []) { if !$1.isEmpty && !$0.contains($1) { $0.append($1) } }, port: port)
+        let p = PC(id: found.hello.platine, name: w.name, hosts: hosts.reduce(into: []) { if !$1.isEmpty && !$0.contains($1) { $0.append($1) } }, port: port, device: device)
         Disk.write(p, "pc.json")
         pc = p
         state = .searching

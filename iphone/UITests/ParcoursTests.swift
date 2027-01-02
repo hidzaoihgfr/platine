@@ -256,9 +256,9 @@ final class ParcoursTests: XCTestCase {
         publish("0.0.1")
         try pc("update_look")
 
-        // Fermée puis rouverte, l'appli se retrouve comme on l'a laissée.
+        // Fermée puis rouverte, l'appli se retrouve comme on l'a laissée. Même si iOS l'ouvre avant que ses fichiers soient lisibles.
         app.terminate()
-        app.launchArguments = ["--expire"]
+        app.launchArguments = ["--expire", "--scelle"]
         app.launch()
         see(album)
         XCTAssertTrue(any("petit lecteur").waitForExistence(timeout: 10))

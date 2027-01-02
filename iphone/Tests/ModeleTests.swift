@@ -237,6 +237,24 @@ final class ChangesTests: XCTestCase {
     }
 }
 
+final class SealedTests: XCTestCase {
+    /// L'iPhone vient de redémarrer, et personne ne l'a encore déverrouillé.
+    func testFilesNobodyCanRead() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let (a, b) = (dir.appendingPathComponent("pc.json"), dir.appendingPathComponent("file.json"))
+        XCTAssertFalse(isSealed([a, b]), "une appli toute neuve")
+        try Data("{}".utf8).write(to: a)
+        XCTAssertFalse(isSealed([a, b]))
+        // Le maître d'une machine lit tout : l'essai n'y apprendrait rien.
+        guard getuid() != 0 else { return }
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: a.path)
+        XCTAssertTrue(isSealed([b, a]))
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: a.path)
+        XCTAssertFalse(isSealed([a]))
+    }
+}
+
 final class InvitationTests: XCTestCase {
     func testLink() throws {
         let i = try XCTUnwrap(Invitation(URL(string: "platine://relier?h=192.168.1.20,10.0.0.4&p=4533&c=K7QXM2PD9RTV4WYZ&i=0011aabbccddeeff&n=PC%20de%20L%C3%A9a")!))
