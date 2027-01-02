@@ -15,13 +15,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-const PAGE: &str = "https://api.github.com/repos/hidzaoihgfr/platine/releases/latest";
+/// La page du projet, désigné par son numéro : il reste le même si le projet ou son compte change de nom,
+/// et personne d'autre ne pourra jamais le prendre.
+const PAGE: &str = "https://api.github.com/repositories/1520185811/releases/latest";
 /// Un fichier qui viendrait d'ailleurs est refusé.
-const FILES: &str = "https://github.com/hidzaoihgfr/platine/releases/download/";
+const FILES: &str = "https://github.com/";
 const SETUP: &str = "Platine-setup.exe";
 const PHONE: &str = "Platine.ipa";
 const OFTEN: Duration = Duration::from_secs(6 * 3600);
-/// Sans internet, ou si la page ne répond pas.
+/// Sans internet, ou si la page ne répond pas. Un fichier refusé attend comme les autres fois : il ne doit pas revenir trois fois par heure.
 const SOONER: Duration = Duration::from_secs(20 * 60);
 /// Le temps que Platine s'ouvre, et que la musique commence.
 const SETTLE: Duration = Duration::from_secs(20);
@@ -111,7 +113,7 @@ pub fn look(core: &Core) -> Res<()> {
     let r = look_now(core);
     let mut s = n.state.lock();
     s.looking = false;
-    s.next = Some(Instant::now() + if r.is_ok() { OFTEN } else { SOONER });
+    s.next = Some(Instant::now() + if r.as_ref().is_err_and(|e| e.0 == AWAY) { SOONER } else { OFTEN });
     s.error = r.as_ref().err().map(|e| e.0.clone());
     r
 }
@@ -224,7 +226,7 @@ mod tests {
         assert_eq!((r.version.as_str(), r.notes), ("0.4.0", vec!["Une chose".to_string(), "Une autre : la suite".into()]));
         assert_eq!((r.setup.unwrap().digest, r.phone.unwrap().size), (d.clone(), 12));
         // Venu d'ailleurs, ou sans empreinte : comme s'il n'y était pas.
-        let r = read(&page(json!([asset(SETUP, "https://github.com/quelqu-un/platine/releases/download/"), { "name": PHONE, "size": 1, "digest": null, "browser_download_url": format!("{FILES}x") }])), FILES).unwrap();
+        let r = read(&page(json!([asset(SETUP, "https://exemple.fr/hidzaoihgfr/platine/releases/download/"), { "name": PHONE, "size": 1, "digest": null, "browser_download_url": format!("{FILES}x") }])), FILES).unwrap();
         assert_eq!((r.setup, r.phone), (None, None));
         assert_eq!(read(&json!({ "message": "Not Found" }), FILES), None);
     }

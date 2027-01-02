@@ -259,6 +259,18 @@ await test("se retrouve au lancement suivant", async () => {
   if (await playing()) throw new Error("la musique démarre toute seule");
   if (t < 40) throw new Error("position perdue : " + t);
 });
+await test("la vraie page des versions répond", async () => {
+  const s = await core("update_look").catch((e) => ({ error: String(e) }));
+  const r = await fetch("https://api.github.com/repos/hidzaoihgfr/platine/releases/latest");
+  if (s.error) {
+    // GitHub compte les demandes par adresse, et ces machines en partagent une : ce refus-là n'apprend rien.
+    if (r.ok) throw new Error(s.error);
+    return `GitHub limite cette machine (${r.status})`;
+  }
+  const last = await core("get_note", { key: "news" });
+  if (s.next !== null || !s.at || (r.ok && "v" + last.version !== (await r.json()).tag_name) || !last.setup || !last.phone) throw new Error(JSON.stringify([s, last]));
+  return `la dernière est la ${last.version}`;
+});
 await test("une seule fenêtre", async () => {
   const second = spawn(exe, [], { stdio: "ignore" });
   const code = await Promise.race([new Promise((r) => second.on("exit", r)), wait(8000).then(() => "toujours là")]);
@@ -498,7 +510,7 @@ if (setup) {
     if (!(await core("links")).tools) throw new Error("les outils ne sont pas arrivés : " + job.error);
     if (job.step === "failed") {
       // YouTube se méfie des machines de GitHub : ce refus-là n'apprend rien. Un autre, si.
-      if (!job.error.includes("se méfie")) throw new Error(job.error);
+      if (!job.error.includes("trop de choses")) throw new Error(job.error);
       const size = ps(`[int]((Get-ChildItem '${join(data, "outils")}' -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)`);
       return `les outils marchent (${size} Mo sur le disque), mais YouTube refuse cette machine (${[...seen].join(", ")})`;
     }

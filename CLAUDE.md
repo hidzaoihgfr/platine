@@ -39,7 +39,7 @@
 - L'appli n'est pas signée : la personne la signe avec son identifiant Apple gratuit, valable sept jours et renouvelé par l'outil du PC. L'identifiant `app.musique.iphone` ne change pas non plus.
 
 ## Les nouvelles versions
-- `coeur/src/news.rs` lit la dernière version publiée sur GitHub, télécharge l'installateur et vérifie son empreinte. `src-tauri/src/update.rs` l'installe : sur demande, fenêtre fermée depuis trois minutes si personne n'écoute, ou en quittant.
+- `coeur/src/news.rs` lit la dernière version publiée sur GitHub, télécharge l'installateur et vérifie son empreinte. Il désigne le projet par son numéro, pas par son nom : le projet et le compte peuvent changer de nom. `src-tauri/src/update.rs` l'installe : sur demande, fenêtre fermée depuis trois minutes si personne n'écoute, ou en quittant.
 - Les Platine déjà installés cherchent `Platine-setup.exe` et `Platine.ipa` sous ces noms, dans la dernière version : ne jamais les renommer. Une version se publie entière, avec les deux.
 - Les deux essais ratés d'une même version arrêtent les tentatives (note `update_tried`).
 - Le PC se met à jour tout seul, l'iPhone non : le PC doit toujours comprendre les applis iPhone d'avant.
@@ -47,6 +47,7 @@
 
 ## Les liens YouTube
 - `coeur/src/link/` : `what.rs` (comprendre le lien et le titre), `tools.rs` (yt-dlp et Deno, pris sur leur page officielle, jamais dans Platine), `sound.rs` (AAC vers MP3), `mod.rs` (le reste).
+- Les longues listes respirent entre deux sons (`BREATH`) : YouTube tolère environ 300 vidéos par heure, puis ne donne plus rien. Une panne qui attend aussi les suivants (`Trouble::Halt`) les arrête tous.
 - De ce que la personne colle, seul le numéro de la vidéo est gardé. Un fichier déjà là n'est jamais remplacé.
 - Les essais ont un faux yt-dlp, `coeur/examples/faux_lecteur.rs`, et le vrai Windows essaie le vrai avec un film libre de droits. Aucune œuvre protégée dans les essais.
 
