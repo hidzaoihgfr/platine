@@ -13,7 +13,10 @@ use std::{
     fs,
     io::Read,
     path::Path,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        atomic::{AtomicUsize, Ordering::Relaxed},
+        Arc, Mutex, MutexGuard,
+    },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -302,6 +305,46 @@ fn strangers_stay_out() {
     pc.call("phone_forget", json!({ "id": ID }));
     assert_eq!(why(p.get("/bibliotheque", &[])), no("inconnu"));
     assert_eq!(pc.call("phone", json!({}))["devices"], json!([]));
+}
+
+/// Un voisin curieux sur le Wi-Fi, ou un iPhone détraqué : aucune demande, même absurde, ne fait trébucher la porte.
+#[test]
+fn absurd_demands() {
+    static FALLS: AtomicUsize = AtomicUsize::new(0);
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |i| {
+        if std::thread::current().name() == Some("iphone") {
+            FALLS.fetch_add(1, Relaxed);
+        }
+        before(i);
+    }));
+    let pc = Pc::new();
+    let p = pc.phone();
+    let id = pc.id("Été");
+    let odd = [json!(null), json!(true), json!(-1), json!(1e308), json!(u64::MAX), json!(2.5), json!("é".repeat(50)), json!("../../x"), json!("\0"), json!([]), json!([[]]), json!({}), json!(id), json!([id, id, -5, 99999])];
+    let ranges = ["bytes=0-", "bytes=-1", "bytes=-0", "bytes=5-2", "bytes=99999999999-", "bytes=0-18446744073709551615", "bytes=18446744073709551615-", "bytes=a-b", "octets=1-2", "bytes=0-0,5-9", "bytes=--5", "bytes=-"];
+    let (sound, far) = (format!("/audio/{id}.flac"), format!("/{}", "x".repeat(3000)));
+    let paths = ["/", "/bibliotheque", "/relier", "/web", "/commande/set_favorite", "/commande/%00", &sound, "/audio/-1.mp3", "/audio/99999999999999999999.mp3", "/audio/.", "/pochette/%2e%2e%2fbibliotheque.db", "/pochette/zz", &far, "//"];
+    let orders = ["rescan", "scan_status", "set_favorite", "create_playlist", "rename_playlist", "delete_playlist", "set_playlist", "add_to_playlist", "count_play", "remove_folder", "link_add", "update_install"];
+    let mut x = 11u64;
+    let mut roll = |n: usize| {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (x >> 33) as usize % n
+    };
+    for _ in 0..1500 {
+        let args = ["id", "on", "name", "tracks", "path", "url", "proof", "time"].iter().map(|k| (k.to_string(), odd[roll(odd.len())].clone())).collect::<serde_json::Map<_, _>>();
+        let (path, range) = (paths[roll(paths.len())], ranges[roll(ranges.len())]);
+        match roll(4) {
+            0 => p.get(path, &[("Range", range), ("Platine", ["0.4.0", "..", "99999999999999999999"][roll(3)])]),
+            1 => p.order(orders[roll(orders.len())], Value::Object(args)),
+            2 => send(ureq::post(&format!("{}{path}?a={ID}&t=-1&s=zz", p.base)), Some(Value::Object(args).to_string().as_bytes())),
+            _ => send(ureq::request(["GET", "PUT", "DELETE"][roll(3)], &format!("{}{path}?a=%C3%A9&t=99999999999999999999&s=", p.base)).set("Range", range), None),
+        };
+    }
+    assert_eq!(FALLS.load(Relaxed), 0);
+    // Et elle répond toujours, avec toute sa musique.
+    pc.wait();
+    assert_eq!(p.get("/bibliotheque", &[]).json()["tracks"].as_array().unwrap().len(), 3);
 }
 
 #[test]
