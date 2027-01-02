@@ -628,6 +628,7 @@ await test("une nouvelle version s'annonce, et s'installe quand on veut", async 
   Object.assign(news, { version: "99.0.0", notes: ["Les liens `YouTube`", "Suis [ces étapes](https://exemple.fr/)"] });
   await box.getByRole("button", { name: "Vérifier" }).click();
   await box.locator("text=Platine 99.0.0 est prêt.").waitFor();
+  same(await page.locator("nav .nav-dot").count(), 1, "un point sur les réglages :");
   same(await box.locator("li").allTextContents(), ["Les liens YouTube", "Suis ces étapes"]);
   await box.locator("text=Mettre à jour Platine tout seul").click();
   await until("le réglage est retenu", async () => (await (await fetch(`http://127.0.0.1:${PORT}/commande/update`, { method: "POST", body: "{}" })).json()).ok.auto === false);

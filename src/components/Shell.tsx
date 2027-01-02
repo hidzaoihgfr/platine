@@ -50,12 +50,14 @@ const PAGES: { to: Route; label: string; icon: LucideIcon }[] = [
 
 const spring = { type: "spring", stiffness: 420, damping: 34 } as const;
 
-function NavButton({ to, label, icon: Icon }: (typeof PAGES)[number]) {
+/** `dot` : il y a quelque chose à voir là. */
+function NavButton({ to, label, icon: Icon, dot }: (typeof PAGES)[number] & { dot?: boolean }) {
   const on = useApp((s) => s.routes[0].page === to.page);
   return (
     <button type="button" className={`nav-item ${on ? "active" : ""}`} aria-label={label} aria-current={on ? "page" : undefined} data-tip={label} data-side="right" onClick={() => go(to)}>
       {on && <motion.i className="nav-pill" layoutId="nav-pill" transition={spring} />}
       <Icon size={20} strokeWidth={1.8} aria-hidden />
+      {dot && <i className="nav-dot" aria-hidden />}
     </button>
   );
 }
@@ -65,6 +67,7 @@ export function Sidebar() {
   const playlists = useApp((s) => s.playlists);
   const byId = useApp((s) => s.index.byId);
   const route = useApp(here);
+  const fresh = useApp((s) => !!s.news?.ready);
   // Le halo de Pulse : une lueur suit la souris dans la barre.
   const light = (e: React.MouseEvent) => {
     const r = ref.current!.getBoundingClientRect();
@@ -93,7 +96,7 @@ export function Sidebar() {
           </button>
         ))}
       </div>
-      <NavButton to={{ page: "settings" }} label="Réglages" icon={Settings} />
+      <NavButton to={{ page: "settings" }} label="Réglages" icon={Settings} dot={fresh} />
     </nav>
   );
 }
