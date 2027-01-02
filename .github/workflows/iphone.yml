@@ -63,16 +63,27 @@ jobs:
           echo "IPHONE=$id" >> "$GITHUB_ENV"
           # Il met plusieurs minutes à s'allumer : autant qu'il commence tout de suite.
           nohup xcrun simctl boot "$id" > /dev/null 2>&1 &
+      # Ensemble, parce que ces Mac sont lents. Le premier qui échoue dit pourquoi, et arrête l'autre.
       - name: Compiler l'appli, et le serveur du PC
         id: compiler
+        env:
+          CARGO_TERM_COLOR: never
         run: |
-          (cargo build -p coeur --examples --locked > cargo.txt 2>&1; echo "serveur : $SECONDS s") &
-          cd iphone
-          set -o pipefail
-          xcodebuild build-for-testing -project Platine.xcodeproj -scheme Platine -destination "id=$IPHONE" -derivedDataPath build > compile.txt 2>&1 || (grep -E "error:|warning: unre" compile.txt | sort -u | head -80; tail -5 compile.txt; exit 1)
-          echo "appli : $SECONDS s"
-          wait
-          tail -1 ../cargo.txt
+          cargo build -p coeur --examples --locked > cargo.txt 2>&1 &
+          serveur=$!
+          (cd iphone && exec xcodebuild build-for-testing -project Platine.xcodeproj -scheme Platine -destination "id=$IPHONE" -derivedDataPath build > compile.txt 2>&1) &
+          appli=$!
+          while [ -n "$serveur$appli" ]; do
+            sleep 3
+            if [ -n "$serveur" ] && ! kill -0 $serveur 2> /dev/null; then
+              wait $serveur || { grep -E -A16 "^error" cargo.txt | cut -c1-600 | head -120; kill $appli; exit 1; }
+              echo "serveur : $SECONDS s"; serveur=
+            fi
+            if [ -n "$appli" ] && ! kill -0 $appli 2> /dev/null; then
+              wait $appli || { grep -E "error:|warning: unre" iphone/compile.txt | sort -u | head -80; tail -5 iphone/compile.txt; exit 1; }
+              echo "appli : $SECONDS s"; appli=
+            fi
+          done
       # Un envoi dont le message contient « [mesure] » ne fait que chronométrer la lecture.
       - name: La vitesse
         if: ${{ contains(github.event.head_commit.message, '[mesure]') }}
