@@ -69,7 +69,10 @@ jobs:
         env:
           CARGO_TERM_COLOR: never
         run: |
-          # Le code en C et le code en Rust doivent viser la même version de macOS, sinon l'assemblage échoue.
+          # L'encodeur MP3 demande ce que sait faire le processeur. Une petite bibliothèque d'Apple y répond, et Rust ne l'ajoute pas de lui-même.
+          printf '#!/bin/sh\nexec cc "$@" "%s/lib/darwin/libclang_rt.osx.a"\n' "$(xcrun clang -print-resource-dir)" > /tmp/assembler.sh
+          chmod +x /tmp/assembler.sh && cat /tmp/assembler.sh && ls -la "$(xcrun clang -print-resource-dir)/lib/darwin/libclang_rt.osx.a"
+          export CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER=/tmp/assembler.sh CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=/tmp/assembler.sh
           MACOSX_DEPLOYMENT_TARGET=15.0 cargo build -p coeur --examples --locked > cargo.txt 2>&1 &
           serveur=$!
           (cd iphone && exec xcodebuild build-for-testing -project Platine.xcodeproj -scheme Platine -destination "id=$IPHONE" -derivedDataPath build > compile.txt 2>&1) &
