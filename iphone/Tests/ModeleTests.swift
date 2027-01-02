@@ -311,4 +311,48 @@ final class InvitationTests: XCTestCase {
         XCTAssertNil(expiry(of: Data("rien".utf8)))
         XCTAssertNil(expiry(of: Data()))
     }
+
+    /// La file, manipulée au hasard : le morceau en cours ne change jamais sans qu'on le demande. Les mêmes règles que `lib.test.ts`.
+    func testRandomQueue() {
+        for seed in 1...400 {
+            var x = seed * 48271
+            func random() -> Double {
+                x = (x * 48271) % 2_147_483_647
+                return Double(x - 1) / 2_147_483_646
+            }
+            func roll(_ n: Int) -> Int { Int(random() * Double(n)) }
+            var q = Queue()
+            var story = ["histoire \(seed)"]
+            for _ in 0..<40 {
+                let now = q.now, what = roll(8), ids = (0..<roll(6)).map { _ in roll(9) }
+                story.append("\(what) \(ids)")
+                switch what {
+                case 0 where !ids.isEmpty: q.fill(ids, start: roll(2) == 1 ? roll(ids.count) : nil, source: Source(kind: .library, name: "x"), shuffle: roll(2) == 1, chance: random)
+                case 1: q.setShuffle(q.order == nil, chance: random)
+                case 2: q.insert(ids, roll(2) == 1 ? .next : .end)
+                case 3 where !q.entries.isEmpty: q.remove(q.entries[roll(q.entries.count)].key)
+                case 4 where !q.entries.isEmpty: q.move(from: roll(q.entries.count), to: roll(q.entries.count))
+                case 5:
+                    let gone = roll(3)
+                    q.keep { $0 % 3 != gone }
+                case 6: q.loop = [.off, .all, .one][roll(3)]
+                case 7: if let to = q.next(auto: roll(2) == 1) { q.at = to }
+                default: break
+                }
+                let told = story.joined(separator: " > ")
+                if what != 0, what != 7, let now { XCTAssertEqual(q.now, now, told) }
+                let keys = q.entries.map { $0.key }
+                XCTAssertEqual(Set(keys).count, keys.count, told)
+                XCTAssertTrue(q.at >= -1 && q.at < keys.count, told)
+                if let o = q.order { XCTAssertEqual(o.map { $0.key }.sorted(), keys.sorted(), told) }
+                for to in [q.next(auto: true), q.next(auto: false)] { if let to { XCTAssertTrue(keys.indices.contains(to), told) } }
+                if let to = q.previous, !keys.isEmpty { XCTAssertTrue(keys.indices.contains(to), told) }
+                // Fermée puis rouverte, c'est la même.
+                let back = Queue(q.saved) { _ in true }
+                XCTAssertEqual(back.entries.map { $0.id }, q.entries.map { $0.id }, told)
+                XCTAssertEqual(back.order?.map { $0.id }, q.order?.map { $0.id }, told)
+                if q.at >= 0 { XCTAssertEqual(back.at, q.at, told) }
+            }
+        }
+    }
 }

@@ -157,3 +157,52 @@ describe("file d'attente", () => {
     expect(Q.keep(q, () => true)).toBe(q);
   });
 });
+
+describe("la file, manipulée au hasard", () => {
+  /** Ce qui doit rester vrai, quoi qu'on fasse. */
+  const check = (q: Q.Queue, story: string) => {
+    const keys = q.entries.map((e) => e.key);
+    expect(new Set(keys).size, story).toBe(keys.length);
+    expect(q.at >= -1 && q.at < q.entries.length, `${story} : at ${q.at} sur ${q.entries.length}`).toBe(true);
+    if (q.order) expect([...q.order.map((e) => e.key)].sort(), story).toEqual([...keys].sort());
+    for (const auto of [true, false]) {
+      const n = Q.next(q, auto);
+      if (n !== null) expect(q.entries[n], story).toBeDefined();
+    }
+    const p = Q.previous(q);
+    if (p !== null && q.entries.length) expect(q.entries[p], story).toBeDefined();
+    // Fermée puis rouverte, c'est la même.
+    const back = Q.restore(JSON.parse(JSON.stringify(Q.save(q))), () => true);
+    expect([back.entries.map((e) => e.id), back.order?.map((e) => e.id) ?? null, back.repeat], story).toEqual([q.entries.map((e) => e.id), q.order?.map((e) => e.id) ?? null, q.repeat]);
+    if (q.at >= 0) expect(back.at, story).toBe(q.at);
+  };
+  test("garde toujours le morceau en cours, et ne se trompe jamais de place", () => {
+    for (let seed = 1; seed <= 400; seed++) {
+      let x = seed * 48271;
+      const random = () => ((x = (x * 48271) % 2147483647) - 1) / 2147483646;
+      const roll = (n: number) => Math.floor(random() * n);
+      let q: Q.Queue = Q.EMPTY;
+      const story = [`histoire ${seed}`];
+      for (let i = 0; i < 40; i++) {
+        const now = q.entries[q.at];
+        const ids = Array.from({ length: roll(6) }, () => roll(9));
+        const what = roll(8);
+        story.push(`${what} ${ids}`);
+        if (what === 0 && ids.length) q = Q.fill(q, ids, roll(2) ? roll(ids.length) : null, { kind: "library", name: "x" }, roll(2) === 1, random);
+        else if (what === 1) q = Q.setShuffle(q, !q.order, random);
+        else if (what === 2) q = Q.insert(q, ids, roll(2) ? "next" : "end");
+        else if (what === 3 && q.entries.length) q = Q.remove(q, q.entries[roll(q.entries.length)].key);
+        else if (what === 4 && q.entries.length) q = Q.move(q, roll(q.entries.length), roll(q.entries.length));
+        else if (what === 5) q = Q.keep(q, ((gone) => (id: number) => id % 3 !== gone)(roll(3)));
+        else if (what === 6) q = { ...q, repeat: (["off", "all", "one"] as const)[roll(3)] };
+        else if (what === 7) {
+          const to = Q.next(q, roll(2) === 1);
+          if (to !== null) q = { ...q, at: to };
+        }
+        // Seuls une nouvelle file et un passage au suivant changent ce qui joue.
+        if (what !== 0 && what !== 7 && now) expect(q.entries[q.at]?.key, story.join(" > ")).toBe(now.key);
+        check(q, story.join(" > "));
+      }
+    }
+  });
+});

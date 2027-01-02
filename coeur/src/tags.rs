@@ -31,6 +31,8 @@ pub fn extension(path: &Path) -> String {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Sound {
     pub title: String,
+    /// Vrai si le fichier dit lui-même son titre. Sinon, il vient du nom du fichier, et change avec lui.
+    pub named: bool,
     /// Vide : artiste inconnu.
     pub artist: String,
     pub album: Option<String>,
@@ -74,7 +76,7 @@ pub fn read(path: &Path) -> Result<Sound, Refused> {
     if duration > 0.0 && duration < 10.0 && title.is_none() && artist.is_none() && album.is_none() {
         return Err(Refused::Noise);
     }
-    let guess = names::guess(&stem);
+    let (guess, named) = (names::guess(&stem), title.is_some());
     let title = title.unwrap_or_else(|| match (&artist, &guess.artist) {
         // « Artiste - Titre » : l'artiste n'est retiré du titre que s'il s'agit bien de lui.
         (Some(a), Some(g)) if a.to_lowercase() != g.to_lowercase() => format!("{g} - {}", guess.title),
@@ -82,6 +84,7 @@ pub fn read(path: &Path) -> Result<Sound, Refused> {
     });
     Ok(Sound {
         title,
+        named,
         artist: artist.or(guess.artist).unwrap_or_default(),
         album,
         album_artist: text(&[ItemKey::AlbumArtist]),

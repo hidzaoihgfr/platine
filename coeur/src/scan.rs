@@ -364,6 +364,7 @@ fn examine(core: &Core, f: &File, images: &Folders) -> Result<(Sound, Option<Str
                 to.clone_from(from);
             }
         }
+        sound.named = true;
         sound.album = None;
         picture = song.background.as_ref().and_then(|b| core.pictures.keep_file(&f.path.with_file_name(b)));
     }
@@ -402,6 +403,8 @@ type Lost<'a> = HashMap<i64, Vec<&'a Known>>;
 
 /// Ce nouveau fichier est-il un disparu qui a changé de place ou de nom ? La date du fichier ne bouge pas dans ce cas ;
 /// si elle a bougé (fichier copié à nouveau), il faut que le morceau dise la même chose de lui-même.
+/// La date et la taille seules ne suffisent que pour un fichier sans titre, qui portait celui de son ancien nom :
+/// deux morceaux différents peuvent avoir les mêmes, et l'un prendrait les favoris de l'autre.
 fn same_as(f: &File, s: &Sound, lost: &mut Lost) -> Option<i64> {
     let list = lost.get_mut(&f.size)?;
     let says = |k: &&Known| k.title == s.title && k.artist == s.artist && (k.duration - s.duration).abs() < 1.0;
@@ -409,7 +412,7 @@ fn same_as(f: &File, s: &Sound, lost: &mut Lost) -> Option<i64> {
     let i = list
         .iter()
         .position(|k| dated(k) && says(k))
-        .or_else(|| if list.iter().filter(|k| dated(k)).count() == 1 { list.iter().position(|k| dated(k)) } else { None })
+        .or_else(|| if !s.named && list.iter().filter(|k| dated(k)).count() == 1 { list.iter().position(dated) } else { None })
         .or_else(|| list.iter().position(says))?;
     Some(list.swap_remove(i).id)
 }
