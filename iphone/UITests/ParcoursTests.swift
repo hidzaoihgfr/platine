@@ -57,6 +57,21 @@ final class ParcoursTests: XCTestCase {
         until("impossible à toucher : \(label)") { b.exists && b.isHittable }
         b.tap()
     }
+    /// Ouvre un album. Ceux du bas passent sous la barre d'onglets, que le doigt toucherait à leur place : on les amène d'abord au milieu.
+    private func open(_ album: String) {
+        let b = button("Album \(album)"), tabs = any("Onglets"), small = any("petit lecteur")
+        _ = b.waitForExistence(timeout: 20)
+        var tries = 0
+        until("l'album \(album), bien en vue") {
+            let bar = small.exists ? small.frame.minY : tabs.exists ? tabs.frame.minY : self.app.frame.height - 90
+            if b.exists, b.isHittable, b.frame.midY < bar - 12, b.frame.midY > 120 { return true }
+            // Absent, il est trop loin pour que l'appli le dessine : on remonte tout, puis on redescend.
+            tries += 1
+            if b.exists ? b.frame.midY < bar / 2 : tries % 6 < 3 { self.app.swipeDown(velocity: .slow) } else { self.app.swipeUp(velocity: .slow) }
+            return false
+        }
+        b.tap()
+    }
     /// Le titre affiché par le petit lecteur.
     private var playing: String { any("petit lecteur").label.replacingOccurrences(of: "Lecture en cours : ", with: "") }
     private var isPlaying: Bool { app.buttons["lire"].firstMatch.label == "Pause" }
@@ -99,7 +114,7 @@ final class ParcoursTests: XCTestCase {
                     see(button("Album \(album)"))
                 }
                 slow = 0
-                button("Album \(album)").tap()
+                open(album)
                 tap("Tout lire")
                 until("la lecture") { self.playing == titles[0] && self.isPlaying }
                 listen(to: titles)
@@ -136,7 +151,7 @@ final class ParcoursTests: XCTestCase {
         XCTAssertEqual(devices?.count, known + 1)
 
         // Un album s'enchaîne tout seul : MP3, FLAC, puis Vorbis, que l'iPhone ne sait pas lire sans aide.
-        album.tap()
+        open("Marée haute, Nora Velin")
         see(button("Tout lire"))
         until("la pochette et sa lueur") { usleep(2_500_000); return true }
         photo("4-album")
@@ -146,9 +161,7 @@ final class ParcoursTests: XCTestCase {
 
         // Un long morceau, pour le grand lecteur.
         app.navigationBars.buttons.firstMatch.tap()
-        let long = button("Album Cercle lent, Oriane K")
-        until("l'album long") { if long.exists && long.isHittable { return true }; self.app.swipeUp(); return false }
-        long.tap()
+        open("Cercle lent, Oriane K")
         tap("Tout lire")
         until("la lecture") { self.playing == "Spirale" && self.isPlaying }
         any("petit lecteur").tap()
@@ -185,8 +198,7 @@ final class ParcoursTests: XCTestCase {
         // Garder un album, puis éteindre le PC.
         tap("Musique")
         app.navigationBars.buttons.firstMatch.tap()
-        until("l'album") { if album.exists && album.isHittable { return true }; self.app.swipeDown(); return false }
-        album.tap()
+        open("Marée haute, Nora Velin")
         tap("Télécharger")
         see(button("Téléchargé"))
         tap("Téléchargés")
@@ -291,7 +303,7 @@ final class ParcoursTests: XCTestCase {
         try pc("phone_close")
         let before = (try host()["log"] as? [String])?.count ?? 0
         tap("Musique")
-        button("Album Deux lunes, Milo Sand").tap()
+        open("Deux lunes, Milo Sand")
         tap("Tout lire")
         let asked0 = Date()
         until("la lecture") { self.playing == "Éclipse" && self.isPlaying }
@@ -312,7 +324,7 @@ final class ParcoursTests: XCTestCase {
 
         // Un album téléchargé depuis le web s'écoute ensuite sans PC ni web.
         app.navigationBars.buttons.firstMatch.tap()
-        button("Album Jardin d'hiver, Ana Corail").tap()
+        open("Jardin d'hiver, Ana Corail")
         tap("Télécharger")
         see(button("Téléchargé"))
         tap("Téléchargés")
@@ -349,7 +361,7 @@ final class ParcoursTests: XCTestCase {
         usleep(900_000)
         photo("11-ancien-verre")
         // FLAC, Vorbis, Opus et MP3, l'un après l'autre.
-        button("Album Porte du sud, Les Arcades").tap()
+        open("Porte du sud, Les Arcades")
         tap("Tout lire")
         until("la lecture") { self.playing == "Midi aux arcades" && self.isPlaying }
         listen(to: ["Midi aux arcades", "Ocre", "La place vide", "Brique après brique"])

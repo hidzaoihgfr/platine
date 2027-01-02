@@ -26,7 +26,7 @@ jobs:
     if: ${{ !inputs.passage }}
     runs-on: ${{ inputs.mac || 'macos-26-intel' }}
     # Ces Mac sont lents quand il faut tout recompiler.
-    timeout-minutes: 70
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       # Toutes les fautes d'un coup, en moins d'une minute, avant la vraie compilation.
@@ -98,11 +98,24 @@ jobs:
       - name: L'appli, comme dans une main
         if: ${{ !cancelled() && steps.compiler.outcome == 'success' && !contains(github.event.head_commit.message, '[mesure]') }}
         run: bash essais/iphone.sh parcours
-      # Le fichier d'installation, sans signature : l'outil du PC la pose, au nom de la personne.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: Images de l'iPhone
+          path: photos
+          if-no-files-found: ignore
+
+  # Le fichier d'installation, sans signature : l'outil du PC la pose, au nom de la personne. Il se fabrique pendant les essais, sur un autre Mac.
+  fichier:
+    if: ${{ !inputs.passage && !contains(github.event.head_commit.message, '[mesure]') }}
+    runs-on: ${{ inputs.mac || 'macos-26-intel' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
       - name: Platine.ipa
-        if: ${{ !cancelled() && steps.compiler.outcome == 'success' && !contains(github.event.head_commit.message, '[mesure]') }}
         run: |
-          cd iphone
+          curl -sL https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o /tmp/x.zip && unzip -q /tmp/x.zip -d /tmp
+          cd iphone && /tmp/xcodegen/bin/xcodegen generate
           xcodebuild build -project Platine.xcodeproj -scheme Platine -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath ipa CODE_SIGNING_ALLOWED=NO \
             MARKETING_VERSION="$(node -p "require('../package.json').version")" CURRENT_PROJECT_VERSION=${{ github.run_number }} > ipa.txt 2>&1 || (grep -E "error:" ipa.txt | sort -u | head -40; exit 1)
           mkdir -p Payload && cp -R ipa/Build/Products/Release-iphoneos/Platine.app Payload/
@@ -113,21 +126,14 @@ jobs:
           # La fiche d'AltStore se fabrique à la publication. Ici, on vérifie seulement qu'elle se fabrique.
           cd .. && python3 iphone/altstore.py Platine.ipa NOUVEAUTES.md "$GITHUB_REPOSITORY" altstore.json && grep -A4 '"versions"' altstore.json
       - uses: actions/upload-artifact@v7
-        if: ${{ !contains(github.event.head_commit.message, '[mesure]') }}
         with:
           name: Platine pour iPhone
           path: Platine.ipa
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: Images de l'iPhone
-          path: photos
-          if-no-files-found: ignore
 
   # Avec une version qui se publie, l'appli iPhone part aussi. C'est le fichier qui vient de réussir les essais.
   publier:
-    needs: iphone
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (inputs.passage || (needs.iphone.result == 'success' && github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Publier'))) }}
+    needs: [iphone, fichier]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (inputs.passage || (needs.iphone.result == 'success' && needs.fichier.result == 'success' && github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Publier'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
