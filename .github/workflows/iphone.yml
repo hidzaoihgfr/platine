@@ -69,14 +69,15 @@ jobs:
         env:
           CARGO_TERM_COLOR: never
         run: |
-          cargo build -p coeur --examples --locked > cargo.txt 2>&1 &
+          # Le code en C et le code en Rust doivent viser la même version de macOS, sinon l'assemblage échoue.
+          MACOSX_DEPLOYMENT_TARGET=15.0 cargo build -p coeur --examples --locked > cargo.txt 2>&1 &
           serveur=$!
           (cd iphone && exec xcodebuild build-for-testing -project Platine.xcodeproj -scheme Platine -destination "id=$IPHONE" -derivedDataPath build > compile.txt 2>&1) &
           appli=$!
           while [ -n "$serveur$appli" ]; do
             sleep 3
             if [ -n "$serveur" ] && ! kill -0 $serveur 2> /dev/null; then
-              wait $serveur || { grep -E -A16 "^error" cargo.txt | cut -c1-600 | head -120; kill $appli; exit 1; }
+              wait $serveur || { grep -v "ld: warning" cargo.txt | grep -E -A16 "^error" | cut -c1-600 | head -120; kill $appli; exit 1; }
               echo "serveur : $SECONDS s"; serveur=
             fi
             if [ -n "$appli" ] && ! kill -0 $appli 2> /dev/null; then
