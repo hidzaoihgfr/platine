@@ -284,7 +284,7 @@ fn bring(core: &Arc<Core>, job: &Job, tools: &tools::Tools, video: &str) -> Resu
     let args = [
         "--no-playlist", "--no-mtime", "--progress", "--newline", "--fixup", "never", "--write-thumbnail", "--max-filesize", "700M", "--match-filters", &limit,
         // Le son seul, dans le format qui se convertit le mieux ; à défaut, celui d'une petite vidéo.
-        "-f", "ba[acodec^=mp4a.40.2]/ba[acodec^=mp4a]/b[acodec^=mp4a]/ba[ext=m4a]/b[ext=mp4]/b[ext=m4a]",
+        "-f", "ba[acodec^=mp4a.40.2][protocol^=http]/ba[acodec^=mp4a.40.2]/b[acodec^=mp4a.40.2][height<=?480]/ba[acodec^=mp4a]/b[acodec^=mp4a][height<=?480]/b[acodec^=mp4a]/ba[ext=m4a]/b[ext=mp4]/b[ext=m4a]",
         "--progress-template", "download:PART|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s",
         "--print", "before_dl:VIDÉO|%(.{title,channel,uploader,track,artist,artists,album,release_year,duration})j",
         "--print", "after_move:FICHIER|%(filepath)j",

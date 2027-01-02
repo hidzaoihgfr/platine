@@ -2,8 +2,8 @@
 use crate::{error::Res, Error};
 use mp3lame_encoder::{Bitrate, Builder, DualPcm, FlushNoGap, MonoPcm, Quality};
 use std::{
-    fs::File,
-    io::{BufWriter, Seek, SeekFrom, Write},
+    fs::{self, File},
+    io::{BufWriter, Cursor, Read, Seek, SeekFrom, Write},
     mem::MaybeUninit,
     path::Path,
 };
@@ -11,18 +11,73 @@ use symphonia::core::{
     codecs::audio::AudioDecoderOptions,
     errors::Error as Bad,
     formats::{probe::Hint, TrackType},
-    io::MediaSourceStream,
+    io::{MediaSource, MediaSourceStream},
 };
 
 fn no(_: impl std::fmt::Debug) -> Error {
     "Ce son ne se laisse pas convertir.".into()
 }
 
+/// YouTube ne donne parfois une vidéo que pour la diffuser : des paquets de 188 octets, image et son mêlés (« MPEG-TS »).
+const PACKET: usize = 188;
+fn is_wrapped(head: &[u8]) -> bool {
+    head.len() > PACKET && head[0] == 0x47 && head[PACKET] == 0x47
+}
+
+/// Rend le son seul, sorti de cet emballage.
+fn unwrap(bytes: &[u8]) -> Option<Vec<u8>> {
+    let pair = |b: &[u8], at: usize| Some((*b.get(at)? as usize) << 8 | *b.get(at + 1)? as usize);
+    let (mut index, mut voice, mut out) = (None, None, vec![]);
+    for p in bytes.chunks_exact(PACKET).filter(|p| p[0] == 0x47) {
+        let (first, id) = (p[1] & 0x40 != 0, pair(p, 1)? & 0x1FFF);
+        // Un petit en-tête facultatif précède parfois le contenu.
+        let from = match p[3] >> 4 & 3 {
+            1 => 4,
+            3 => 5 + p[4] as usize,
+            _ => continue,
+        };
+        let Some(body) = p.get(from..) else { continue };
+        // Une table commence par un décalage, puis sa longueur ; les quatre derniers octets la vérifient.
+        let table = || {
+            let t = body.get(1 + *body.first()? as usize..)?;
+            t.get(..(3 + (pair(t, 1)? & 0xFFF)).checked_sub(4)?)
+        };
+        if Some(id) == voice {
+            // Le début d'un groupe porte son heure : elle ne fait pas partie du son.
+            let skip = if first && body.starts_with(&[0, 0, 1]) { 9 + *body.get(8).unwrap_or(&0) as usize } else { 0 };
+            out.extend_from_slice(body.get(skip..).unwrap_or_default());
+        } else if first && id == 0 && index.is_none() {
+            // La première table dit où est celle du programme.
+            index = table().and_then(|t| t.get(8..)?.chunks_exact(4).find(|e| e[0] != 0 || e[1] != 0).and_then(|e| pair(e, 2))).map(|n| n & 0x1FFF);
+        } else if first && Some(id) == index && voice.is_none() {
+            // La seconde dit ce que contient chaque voie : 15, c'est de l'AAC.
+            voice = table().and_then(|t| {
+                let mut at = 12 + (pair(t, 10)? & 0xFFF);
+                while let (Some(kind), Some(id), Some(more)) = (t.get(at), pair(t, at + 1), pair(t, at + 3)) {
+                    if *kind == 0x0F {
+                        return Some(id & 0x1FFF);
+                    }
+                    at += 5 + (more & 0xFFF);
+                }
+                None
+            });
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 /// Convertit un morceau. YouTube le donne en 128 kbit/s : à 192, le MP3 n'y perd rien qui s'entende.
 /// `step` reçoit les secondes déjà faites ; s'il rend faux, tout s'arrête.
 pub fn to_mp3(from: &Path, to: &Path, step: &mut dyn FnMut(f64) -> bool) -> Res<()> {
-    let source = MediaSourceStream::new(Box::new(File::open(from)?), Default::default());
-    let mut file = symphonia::default::get_probe().probe(Hint::new().with_extension("m4a"), source, Default::default(), Default::default()).map_err(no)?;
+    let mut head = vec![];
+    File::open(from)?.take(PACKET as u64 + 1).read_to_end(&mut head)?;
+    // Un mix de plusieurs heures n'a pas à tenir en mémoire : seul l'emballage à défaire se lit d'un coup.
+    let (source, kind): (Box<dyn MediaSource>, _) = match if is_wrapped(&head) { unwrap(&fs::read(from)?) } else { None } {
+        Some(sound) => (Box::new(Cursor::new(sound)), "aac"),
+        None => (Box::new(File::open(from)?), "m4a"),
+    };
+    let source = MediaSourceStream::new(source, Default::default());
+    let mut file = symphonia::default::get_probe().probe(Hint::new().with_extension(kind), source, Default::default(), Default::default()).map_err(no)?;
     let track = file.default_track(TrackType::Audio).ok_or_else(|| no(()))?;
     let (id, params) = (track.id, track.codec_params.as_ref().and_then(|p| p.audio()).ok_or_else(|| no(()))?.clone());
     let mut decoder = symphonia::default::get_codecs().make_audio_decoder(&params, &AudioDecoderOptions::default()).map_err(no)?;
@@ -96,32 +151,50 @@ mod tests {
     use super::*;
     use lofty::file::AudioFile;
 
-    fn sample() -> std::path::PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/liens/fragments.m4a")
+    fn sample(name: &str) -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/liens").join(name)
     }
 
-    /// Trois secondes, telles que YouTube les donne : coupées en morceaux.
+    /// Trois secondes, telles que YouTube les donne : coupées en morceaux, ou mêlées à l'image comme pour une diffusion.
     #[test]
     fn converts_what_youtube_gives() {
-        let tmp = tempfile::tempdir().unwrap();
-        let to = tmp.path().join("son.mp3");
-        let mut last = 0.0;
-        to_mp3(&sample(), &to, &mut |s| {
-            last = s;
-            true
-        })
-        .unwrap();
-        let p = lofty::read_from_path(&to).unwrap().properties().clone();
-        assert!((p.duration().as_secs_f64() - 3.0).abs() < 0.1 && (last - 3.0).abs() < 0.1, "{p:?} {last}");
-        assert!(p.audio_bitrate().is_some_and(|b| (190..=195).contains(&b)), "{p:?}");
-        assert_eq!((p.sample_rate(), p.channels()), (Some(44_100), Some(2)));
+        for name in ["fragments.m4a", "diffusion.ts"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let to = tmp.path().join("son.mp3");
+            let mut last = 0.0;
+            to_mp3(&sample(name), &to, &mut |s| {
+                last = s;
+                true
+            })
+            .unwrap();
+            let p = lofty::read_from_path(&to).unwrap().properties().clone();
+            assert!((p.duration().as_secs_f64() - 3.0).abs() < 0.1 && (last - 3.0).abs() < 0.1, "{name} {p:?} {last}");
+            assert!(p.audio_bitrate().is_some_and(|b| (190..=195).contains(&b)), "{name} {p:?}");
+            assert_eq!((p.sample_rate(), p.channels()), (Some(44_100), Some(2)), "{name}");
+        }
+    }
+
+    /// Un fichier coupé ou tordu donne une erreur, jamais une chute.
+    #[test]
+    fn broken_packets() {
+        let whole = fs::read(sample("diffusion.ts")).unwrap();
+        assert!(unwrap(&whole).is_some_and(|s| s.len() > 20_000 && s[0] == 0xFF));
+        for cut in [0, 1, 187, 188, 376, 377, 1000, 5000] {
+            let _ = unwrap(&whole[..cut]);
+        }
+        for i in 0..1500 {
+            let mut bad = whole[..188 * 12].to_vec();
+            bad[i] = !bad[i];
+            let _ = unwrap(&bad);
+        }
+        assert_eq!(unwrap(&[0x47; 188 * 3]), None);
     }
 
     #[test]
     fn stops_and_refuses() {
         let tmp = tempfile::tempdir().unwrap();
         let to = tmp.path().join("son.mp3");
-        assert_eq!(to_mp3(&sample(), &to, &mut |s| s < 1.0).unwrap_err().0, "Arrêté.");
+        assert_eq!(to_mp3(&sample("fragments.m4a"), &to, &mut |s| s < 1.0).unwrap_err().0, "Arrêté.");
         let bad = tmp.path().join("faux.m4a");
         std::fs::write(&bad, b"pas de la musique").unwrap();
         assert!(to_mp3(&bad, &to, &mut |_| true).unwrap_err().0.contains("convertir"));
