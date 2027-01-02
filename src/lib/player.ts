@@ -46,6 +46,8 @@ let resumeAt = 0;
 let heard = 0;
 let counted = false;
 let failures = 0;
+/** Le suivant, s'il n'a pas pu se préparer : on réessaiera quand son tour viendra, pas quatre fois par seconde d'ici là. */
+let absent: number | null = null;
 const deck = () => decks[active];
 
 export const position = () => (loaded[active] === null ? resumeAt : deck().currentTime);
@@ -75,6 +77,7 @@ function start(at = 0) {
   heard = 0;
   counted = false;
   resumeAt = 0;
+  absent = null;
   // Préparé d'avance, il a déjà dit sa vraie durée, quand personne n'écoutait.
   const real = deck().duration;
   set({ duration: Number.isFinite(real) ? real : t.duration });
@@ -166,12 +169,18 @@ for (const [i, a] of decks.entries()) {
     const { queue, duration } = get();
     const after = Q.next(queue, true);
     const id = after === null ? undefined : queue.entries[after]?.id;
-    if (duration - a.currentTime < 20 && id !== undefined && after !== queue.at && loaded[1 - i] !== id) prepare(1 - i, id);
+    if (duration - a.currentTime < 20 && id !== undefined && id !== absent && after !== queue.at && loaded[1 - i] !== id) prepare(1 - i, id);
   }));
   a.addEventListener("error", () => {
     if (loaded[i] === null) return;
-    if (i === active) void failed();
-    else loaded[i] = null;
+    if (i !== active) {
+      absent = loaded[i];
+      loaded[i] = null;
+    } else if (a.paused) {
+      // En pause, personne n'attend la suite : elle ne doit pas partir toute seule. Le même morceau reprendra d'ici, si le disque est revenu.
+      resumeAt = a.currentTime;
+      silence(i);
+    } else void failed();
   });
 }
 

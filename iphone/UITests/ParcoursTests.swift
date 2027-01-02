@@ -179,12 +179,25 @@ final class ParcoursTests: XCTestCase {
         photo("5-lecture")
         until("le favori arrive sur le PC") { ((try? self.tracks()) ?? []).contains { $0["title"] as? String == "Spirale" && $0["favorite"] is Int } }
         // Le moteur de son d'iOS redémarre, ce qui arrive parfois : la musique reprend au même endroit.
-        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("app.musique.iphone.panne" as CFString), nil, nil, true)
+        tell("panne")
         usleep(1_500_000)
         let after = bar.value as? String ?? ""
         until("la musique repart, au même endroit") {
             let v = bar.value as? String ?? ""
             return v != after && !v.hasPrefix("0:0") && self.app.buttons["lire grand"].label == "Pause"
+        }
+        app.buttons["lire grand"].tap()
+        // En pause, une coupure du réseau ne fait rien repartir tout seul. Et la lecture reprend au même endroit.
+        until("la pause") { self.app.buttons["lire grand"].label != "Pause" }
+        let paused = bar.value as? String ?? ""
+        tell("coupure")
+        usleep(3_000_000)
+        XCTAssertNotEqual(app.buttons["lire grand"].label, "Pause", "la musique est repartie toute seule")
+        XCTAssertEqual(bar.value as? String, paused, "la place est gardée")
+        app.buttons["lire grand"].tap()
+        until("elle repart de là") {
+            let v = bar.value as? String ?? ""
+            return v != paused && !v.hasPrefix("0:0") && self.app.buttons["lire grand"].label == "Pause"
         }
         app.buttons["lire grand"].tap()
         tap("Fermer le lecteur")
@@ -255,6 +268,11 @@ final class ParcoursTests: XCTestCase {
         see(any("signature"))
         usleep(600_000)
         photo("16-signature")
+    }
+
+    /// Raconte à l'appli ce qu'un simulateur ne sait pas provoquer.
+    private func tell(_ what: String) {
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("app.musique.iphone.\(what)" as CFString), nil, nil, true)
     }
 
     /// Le faux GitHub annonce ce numéro.

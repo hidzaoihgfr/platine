@@ -322,6 +322,14 @@ final class Player: NSObject, ObservableObject {
         remember()
     }
 
+    #if DEBUG
+    /// Le réseau lâche au milieu du morceau, comme dans un tunnel.
+    func cutShort() {
+        trace("coupure, en lecture : \(playing)")
+        loaded.first.map { broke($0.item) }
+    }
+    #endif
+
     private func broke(_ item: AVPlayerItem) {
         if loaded.first?.item === item, let t = current {
             Task { await failed(t) }
@@ -334,9 +342,12 @@ final class Player: NSObject, ObservableObject {
 
     private func failed(_ t: Track) async {
         let mine = turn
+        // En pause, personne n'attend : rien ne doit se mettre à jouer tout seul. « Lecture » reprendra d'ici.
+        guard playing else { return stop() }
         if !downloads.has(t.id) {
             let found = await link.recover()
             guard mine == turn else { return }
+            guard playing else { return stop() }
             guard link.address(of: t) != nil else { return lost() }
             // La coupure était passagère, le PC a changé d'adresse, ou le web prend le relais. Une deuxième chance, au même endroit.
             if retried != chance {
@@ -344,6 +355,7 @@ final class Player: NSObject, ObservableObject {
                 // Le nom du morceau en ligne a peut-être changé. Et le web dit ici pourquoi il refuse.
                 let trouble = found ? nil : await store.sync()
                 guard mine == turn else { return }
+                guard playing else { return stop() }
                 if case let .said(why)? = trouble { return lost(why) }
                 return start(at: time.position)
             }
@@ -601,6 +613,9 @@ final class Player: NSObject, ObservableObject {
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
             DispatchQueue.main.async { NotificationCenter.default.post(name: AVAudioSession.mediaServicesWereResetNotification, object: nil) }
         }, "app.musique.iphone.panne" as CFString, nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            Task { @MainActor in Everything.shared.player.cutShort() }
+        }, "app.musique.iphone.coupure" as CFString, nil, .deliverImmediately)
         #endif
         on(UIApplication.didEnterBackgroundNotification) { [weak self] _ in self?.remember() }
     }

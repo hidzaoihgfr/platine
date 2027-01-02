@@ -357,6 +357,30 @@ await test("un disque débranché arrête la musique au bout de trois", async ()
   noise.length = 0;
 });
 
+await test("en pause, un disque débranché ne relance rien", async () => {
+  await page.reload();
+  await page.waitForSelector("nav");
+  await open("Cercle lent");
+  await row("Spirale").locator(".hit").click();
+  await until("la lecture", playing);
+  await open("Porte du sud");
+  await row("Ocre").click({ button: "right" });
+  await menu("Ajouter à la file d’attente");
+  await page.keyboard.press("Space");
+  await until("en pause", async () => !(await playing()));
+  renameSync(music, music + "-parti");
+  // Plus loin dans le morceau : cette partie-là n'était pas encore arrivée.
+  const bar = await page.locator(".progress .sl").boundingBox();
+  await page.mouse.click(bar.x + bar.width * 0.9, bar.y + bar.height / 2);
+  await wait(3000);
+  same([await title(), await playing()], ["Spirale", false], "toujours en pause :");
+  renameSync(music + "-parti", music);
+  await page.keyboard.press("Space");
+  await until("la suite, au même endroit", async () => ((await title()) === "Spirale" && (await playing()) && (await time()) > 79) || [await title(), await playing(), await time()]);
+  await page.keyboard.press("Space");
+  noise.length = 0;
+});
+
 part = "rangement";
 
 await test("favoris", async () => {
