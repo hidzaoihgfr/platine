@@ -32,6 +32,7 @@
 - Un morceau arrive du PC en entier, et se joue dès ses premiers octets (`Incoming` et `Loader`) : 0,2 s du doigt au son. Donner l'adresse du PC au lecteur d'Apple pouvait prendre plus d'une seconde en MP3 ; cela ne sert plus que pour les fichiers de plus de 120 Mo.
 - L'iPhone ne lit pas l'Ogg Vorbis (mesuré sur iOS 26.5) : `VorbisWave` le lui présente comme un WAV, décodé au vol.
 - iOS ouvre parfois l'appli avant le premier déverrouillage qui suit un redémarrage : rien n'est alors lisible. `Everything` ne naît qu'après (`Disk.isClosed`, `Door`), sinon elle se croirait neuve et écraserait tout.
+- Ce que l'iPhone a écrit doit rester lisible par la version suivante : un champ nouveau est toujours facultatif (`OldFilesTests`).
 - Une panne pendant la pause ne relance jamais la musique, ni sur l'iPhone ni sur le PC.
 - Ce que l'on change loin du PC attend dans `changements.json` et se voit déjà. Un morceau téléchargé que le PC ne montre plus reste sur l'iPhone.
 - iOS 16 au minimum. Le vrai verre d'Apple sert à partir d'iOS 26, seulement pour ce qui flotte.

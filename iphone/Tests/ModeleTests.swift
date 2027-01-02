@@ -237,6 +237,23 @@ final class ChangesTests: XCTestCase {
     }
 }
 
+final class OldFilesTests: XCTestCase {
+    /// Ce que la 0.3.0 a laissé sur l'iPhone. Une version qui ne saurait plus le lire oublierait tout : un champ nouveau doit pouvoir manquer.
+    func testWrittenByAnOlderVersion() throws {
+        func read<T: Decodable>(_ type: T.Type, _ s: String) throws -> T { try JSONDecoder().decode(type, from: Data(s.utf8)) }
+        let l = try read(Library.self, #"{"tracks":[{"id":7,"title":"Sel","artist":"Nora Velin; Solane","album":"Marée haute","albumKey":"maree","track":2,"year":2021,"duration":183.2,"picture":"abc","added":1798855648055,"plays":3,"played":1798855648056,"kind":"mp3","size":4312345,"web":"morceaux/7-ab.mp3"}],"playlists":[{"id":2,"name":"Du soir","created":1,"tracks":[7]}],"web":"a1b2"}"#)
+        XCTAssertEqual([l.tracks[0].title, l.tracks[0].web, l.playlists[0].name, l.web, l.app], ["Sel", "morceaux/7-ab.mp3", "Du soir", "a1b2", nil])
+        // Ce qui attend le retour du PC.
+        let c = try read([Change].self, #"[{"favorite":{"track":7,"on":true,"at":50}},{"played":{"track":7,"at":60}},{"create":{"list":-1,"name":"Route","tracks":[7],"at":70}},{"rename":{"list":2,"name":"x"}},{"delete":{"list":2}},{"fill":{"list":2,"tracks":[7]}},{"add":{"list":2,"tracks":[7]}}]"#)
+        XCTAssertEqual(c, [.favorite(track: 7, on: true, at: 50), .played(track: 7, at: 60), .create(list: -1, name: "Route", tracks: [7], at: 70), .rename(list: 2, name: "x"), .delete(list: 2), .fill(list: 2, tracks: [7]), .add(list: 2, tracks: [7])])
+        // Ce qui est téléchargé, et la file d'attente.
+        XCTAssertEqual(try read([Kept].self, #"[{"album":{"_0":"maree"}},{"playlist":{"_0":2}},{"favorites":{}},{"track":{"_0":7}}]"#), [.album("maree"), .playlist(2), .favorites, .track(7)])
+        let q = try read(Queue.Saved.self, #"{"ids":[7,8],"at":1,"order":[1,0],"source":{"kind":"album","name":"Marée haute","id":"maree"},"loop":"all"}"#)
+        XCTAssertEqual([q.ids, [q.at], q.order ?? []], [[7, 8], [1], [1, 0]])
+        XCTAssertEqual([q.source?.name, q.loop.rawValue], ["Marée haute", "all"])
+    }
+}
+
 final class SealedTests: XCTestCase {
     /// L'iPhone vient de redémarrer, et personne ne l'a encore déverrouillé.
     func testFilesNobodyCanRead() throws {
