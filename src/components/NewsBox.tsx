@@ -13,7 +13,14 @@ const bare = (l: string) => l.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/`
 export function NewsBox() {
   const news = useApp((s) => s.news);
   const [busy, setBusy] = useState(false);
-  useEffect(() => void lookNews().catch(() => {}), []);
+  useEffect(() => {
+    void (async () => {
+      await lookNews();
+      // Juste après une mise à jour, on vient lire ce qui a changé : inutile de faire attendre le prochain regard.
+      const now = useApp.getState().news;
+      if (now?.auto && !now.notes) useApp.setState({ news: await call<News>("update_look") });
+    })().catch(() => {});
+  }, []);
   if (!news) return null;
   const look = async () => {
     setBusy(true);
