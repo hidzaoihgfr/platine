@@ -40,10 +40,11 @@
 
 ## Les nouvelles versions
 - `coeur/src/news.rs` lit la dernière version publiée sur GitHub, télécharge l'installateur et vérifie son empreinte. Il désigne le projet par son numéro, pas par son nom : le projet et le compte peuvent changer de nom. `src-tauri/src/update.rs` l'installe : sur demande, fenêtre fermée depuis trois minutes si personne n'écoute, ou en quittant.
-- Les Platine déjà installés cherchent `Platine-setup.exe` et `Platine.ipa` sous ces noms, dans la dernière version : ne jamais les renommer. Une version se publie entière, avec les deux.
+- Les Platine déjà installés cherchent `Platine-setup.exe` et `Platine.ipa` sous ces noms, dans la dernière version : ne jamais les renommer. Une version se publie entière, avec les deux, et `altstore.json`.
 - Les deux essais ratés d'une même version arrêtent les tentatives (note `update_tried`).
 - Le PC se met à jour tout seul, l'iPhone non : le PC doit toujours comprendre les applis iPhone d'avant.
 - Apple ne laisse pas une appli signée gratuitement se remplacer : l'iPhone dit sa version (en-tête `Platine`), le PC prépare le fichier pour Sideloadly. L'appli prévient aussi deux jours avant la fin de sa signature (`Signature.swift`).
+- AltStore, lui, sait la mettre à jour depuis l'iPhone : il lit `altstore.json`, que `iphone/altstore.py` écrit à chaque publication. Il refuse une appli qui demande plus que ce que dit sa fiche.
 
 ## Les liens YouTube
 - `coeur/src/link/` : `what.rs` (comprendre le lien et le titre), `tools.rs` (yt-dlp et Deno, pris sur leur page officielle, jamais dans Platine), `sound.rs` (AAC vers MP3), `mod.rs` (le reste).

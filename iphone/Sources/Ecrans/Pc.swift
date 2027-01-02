@@ -10,6 +10,13 @@ enum Signature {
     }()
     /// Moins de deux jours : si l'outil du PC ne s'en est pas encore occupé, il faut l'y aider.
     static var isShort: Bool { until.map { $0.timeIntervalSinceNow < 48 * 3600 } ?? false }
+    /// AltStore laisse cette marque dans les applis qu'il installe. Lui sait les renouveler, et les mettre à jour, depuis l'iPhone même.
+    static let byAltStore: Bool = {
+        #if DEBUG
+        if CommandLine.arguments.contains("--altstore") { return true }
+        #endif
+        return Bundle.main.object(forInfoDictionaryKey: "ALTBundleIdentifier") != nil
+    }()
 }
 
 /// L'onglet « Connexion » : où en est le lien avec le PC.
@@ -56,11 +63,13 @@ struct PcScreen: View {
 
             if let next = store.next {
                 // Apple ne laisse pas une appli installée ainsi se remplacer toute seule.
-                word("arrow.down.circle", "Platine \(next) est prêt", "Sur ton PC, ouvre Platine puis Réglages, et clique sur « Mettre à jour » à côté du nom de cet iPhone.")
+                let how = Signature.byAltStore ? "Ouvre AltStore, onglet « My Apps », et touche « Update »." : "Sur ton PC, ouvre Platine puis Réglages, et clique sur « Mettre à jour » à côté du nom de cet iPhone."
+                word("arrow.down.circle", "Platine \(next) est prêt", how)
                     .accessibilityIdentifier("nouvelle version")
             }
             if let until = Signature.until, Signature.isShort {
-                word("clock.badge.exclamationmark", "À renouveler avant \(deadline(until))", "Apple demande de signer à nouveau les applis gratuites tous les sept jours. Ouvre Sideloadly sur ton PC, avec l’iPhone à côté : il s’en charge. Ta musique reste.")
+                let how = Signature.byAltStore ? "Ouvre AltStore et touche « Refresh All »." : "Ouvre Sideloadly sur ton PC, avec l’iPhone à côté : il s’en charge."
+                word("clock.badge.exclamationmark", "À renouveler avant \(deadline(until))", "Apple demande de signer à nouveau les applis gratuites tous les sept jours. \(how) Ta musique reste.")
                     .accessibilityIdentifier("signature")
             }
 

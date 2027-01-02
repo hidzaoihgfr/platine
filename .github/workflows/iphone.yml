@@ -106,6 +106,8 @@ jobs:
           /usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" -c "Print CFBundleShortVersionString" -c "Print MinimumOSVersion" -c "Print UIDeviceFamily" -c "Print UIBackgroundModes" -c "Print NSAppTransportSecurity" -c "Print CFBundleIcons" Payload/Platine.app/Info.plist || true
           du -sh Payload/Platine.app; ls Payload/Platine.app
           zip -qry ../Platine.ipa Payload && ls -la ../Platine.ipa
+          # La fiche d'AltStore se fabrique à la publication. Ici, on vérifie seulement qu'elle se fabrique.
+          cd .. && python3 iphone/altstore.py Platine.ipa NOUVEAUTES.md "$GITHUB_REPOSITORY" altstore.json && grep -A4 '"versions"' altstore.json
       - uses: actions/upload-artifact@v7
         if: ${{ !contains(github.event.head_commit.message, '[mesure]') }}
         with:
@@ -150,4 +152,7 @@ jobs:
           sha256sum Platine.ipa
           # La version naît quand Windows a réussi ses essais : on l'attend.
           for i in $(seq 1 80); do gh release view "v$v" > /dev/null 2>&1 && break; sleep 30; done
-          gh release upload "v$v" Platine.ipa
+          # Avec sa fiche : AltStore y lit qu'une version est sortie, et l'installe depuis l'iPhone même.
+          gh release view "v$v" --json body -q .body > points.md
+          python3 iphone/altstore.py Platine.ipa points.md "$GITHUB_REPOSITORY" altstore.json
+          gh release upload "v$v" Platine.ipa altstore.json
